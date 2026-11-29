@@ -15,10 +15,12 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const CLAUDE_EVENTS: [&str; 7] = [
+pub const CLAUDE_EVENTS: [&str; 9] = [
     "SessionStart",
     "UserPromptSubmit",
     "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
     "Notification",
     "Stop",
     "SubagentStop",
@@ -99,7 +101,7 @@ pub fn add_claude_hooks(settings: &mut Value, command: &str) {
     let hooks = hooks.as_object_mut().unwrap();
     for event in CLAUDE_EVENTS {
         let mut group = json!({ "hooks": [{ "type": "command", "command": command, "timeout": 5 }] });
-        if event == "PreToolUse" {
+        if event.contains("ToolUse") {
             group["matcher"] = json!("*");
         }
         let groups = hooks.entry(event).or_insert_with(|| json!([]));
@@ -107,6 +109,42 @@ pub fn add_claude_hooks(settings: &mut Value, command: &str) {
             arr.push(group);
         }
     }
+}
+
+/// Connected, but with an older set of hooks or another exe path (the app was
+/// updated or moved): those hooks need rewriting.
+pub fn claude_hooks_outdated(settings: &Value, command: &str) -> bool {
+    if !claude_connected_in(settings) {
+        return false;
+    }
+    let commands_for = |event: &str| -> Vec<String> {
+        settings["hooks"][event]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|g| g["hooks"].as_array().into_iter().flatten())
+            .filter_map(|h| h["command"].as_str())
+            .filter(|c| is_ours(c))
+            .map(str::to_string)
+            .collect()
+    };
+    CLAUDE_EVENTS.iter().any(|e| commands_for(e) != [command.to_string()])
+}
+
+/// At start: brings an existing Claude Code connection up to date (new hook
+/// events, new exe path). Does nothing when not connected or already current.
+pub fn refresh_claude(home: &Path) -> Result<bool, String> {
+    let path = claude_settings_path(home);
+    let mut settings = read_json(&path)?;
+    let command = format!("\"{}\" --hook claude-code", exe_path()?);
+    if !claude_hooks_outdated(&settings, &command) {
+        return Ok(false);
+    }
+    add_claude_hooks(&mut settings, &command);
+    backup_once(&path);
+    let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+    fs::write(&path, text + "\n").map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 pub fn claude_connected(home: &Path) -> bool {
@@ -241,6 +279,19 @@ mod tests {
         assert_eq!(s["hooks"]["Stop"][0]["hooks"][0]["command"], "echo mine");
         assert!(s["hooks"].get("SessionStart").is_none());
         assert_eq!(s["model"], "opus");
+    }
+
+    #[test]
+    fn outdated_hooks_are_noticed() {
+        let cmd = "\"C:/x/deskmates.exe\" --hook claude-code";
+        let mut s = json!({});
+        assert!(!claude_hooks_outdated(&s, cmd), "not connected: leave alone");
+        add_claude_hooks(&mut s, cmd);
+        assert!(!claude_hooks_outdated(&s, cmd));
+        assert_eq!(s["hooks"]["PostToolUseFailure"][0]["matcher"], "*");
+        assert!(claude_hooks_outdated(&s, "\"C:/new/deskmates.exe\" --hook claude-code"));
+        s["hooks"].as_object_mut().unwrap().remove("PostToolUse");
+        assert!(claude_hooks_outdated(&s, cmd));
     }
 
     #[test]

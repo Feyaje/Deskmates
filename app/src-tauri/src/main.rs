@@ -3,6 +3,7 @@
 mod events;
 mod integrations;
 mod server;
+mod window;
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,9 @@ struct UiState {
     #[serde(default = "front")]
     facing: String,
     scale: u8,
+    /// A short chime when an agent needs you.
+    #[serde(default = "yes")]
+    sound: bool,
     current: String,
     /// (id, display name) in the UI's order.
     characters: Vec<(String, String)>,
@@ -48,9 +52,13 @@ fn front() -> String {
     "front".into()
 }
 
+fn yes() -> bool {
+    true
+}
+
 impl Default for UiState {
     fn default() -> Self {
-        UiState { lang: "en".into(), theme: auto_theme(), facing: front(), scale: 3, current: String::new(), characters: Vec::new() }
+        UiState { lang: "en".into(), theme: auto_theme(), facing: front(), scale: 3, sound: true, current: String::new(), characters: Vec::new() }
     }
 }
 
@@ -206,6 +214,25 @@ fn fit_window(app: AppHandle, scale: u8, frame: Option<f64>) {
     let _ = win.set_position(PhysicalPosition::new(pos.x, top));
 }
 
+/// Brings the agent's window (terminal, editor) to the front; false if it is gone.
+/// Windows may finish activating the clicked pet a moment later and take the
+/// foreground back, so it is checked and tried again.
+#[tauri::command]
+async fn focus_window(handle: u64) -> bool {
+    for _ in 0..3 {
+        if window::focus(handle) {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            if window::is_foreground(handle) {
+                return true;
+            }
+        } else if !window::exists(handle) {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    window::exists(handle)
+}
+
 #[tauri::command]
 fn api_port() -> u16 {
     server::port()
@@ -261,6 +288,8 @@ fn label(lang: &str, key: &str) -> &'static str {
         "claude" => if tr { "Claude Code'a bağlı" } else { "Connected to Claude Code" },
         "codex" => if tr { "Codex'e bağlı" } else { "Connected to Codex" },
         "demo" => if tr { "Demoyu oynat" } else { "Play demo" },
+        "summary" => if tr { "Bugünün özeti" } else { "Today's summary" },
+        "sound" => if tr { "Sesli uyarı" } else { "Sound alerts" },
         "corner" => if tr { "Köşeye taşı" } else { "Move to corner" },
         "folder" => if tr { "Karakter klasörümü aç" } else { "Open my characters folder" },
         "autostart" => if tr { "Bilgisayarla birlikte başlat" } else { "Start with system" },
@@ -331,6 +360,8 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &lang,
             &connect,
             &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "summary", l("summary"), true, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "sound", l("sound"), true, ui.sound, None::<&str>)?,
             &MenuItem::with_id(app, "demo", l("demo"), true, None::<&str>)?,
             &MenuItem::with_id(app, "corner", l("corner"), true, None::<&str>)?,
             &MenuItem::with_id(app, "folder", l("folder"), true, None::<&str>)?,
@@ -416,13 +447,15 @@ fn cli_mode() -> bool {
             let mut body = String::new();
             let _ = std::io::stdin().take(256 * 1024).read_to_string(&mut body);
             if !body.trim().is_empty() {
+                let body = window::tag_body(&body, window::agent_window());
                 integrations::post_local(server::port(), &format!("/hook/{source}"), &body);
             }
             true
         }
         Some("--codex") => {
             if let Some(json) = args.last().filter(|a| a.trim_start().starts_with('{')) {
-                integrations::post_local(server::port(), "/hook/codex", json);
+                let body = window::tag_body(json, window::agent_window());
+                integrations::post_local(server::port(), "/hook/codex", &body);
             }
             true
         }
@@ -447,11 +480,14 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(AppState(Mutex::new(UiState::default())))
-        .invoke_handler(tauri::generate_handler![list_user_characters, place_default, api_port, sync_ui, show_menu, snap_to_taskbar, mouse_button_down, cursor_offset, fit_window])
+        .invoke_handler(tauri::generate_handler![list_user_characters, place_default, api_port, sync_ui, show_menu, snap_to_taskbar, mouse_button_down, cursor_offset, fit_window, focus_window])
         .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
         .setup(|app| {
             let handle = app.handle().clone();
             first_run_autostart(&handle);
+            if let Ok(home) = handle.path().home_dir() {
+                let _ = integrations::refresh_claude(&home);
+            }
             build_tray(&handle)?;
             server::start(handle);
             Ok(())

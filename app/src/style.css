@@ -266,3 +266,100 @@ html, body {
   #pet.land, #mini, #mini.poof, .heart { animation: none; }
   .heart { opacity: 1; }
 }
+
+/* A finished or waiting agent: clicking the bubble opens its window. */
+#bubble.jump { cursor: pointer; }
+
+/* ---------- several agent sessions: count + list ---------- */
+
+#count {
+  position: absolute;
+  top: calc(var(--pad-top, 0px) + 2px);
+  right: calc(var(--pad-side, 0px) - 10px);
+  z-index: 3;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 700 12px/1 "Consolas", ui-monospace, monospace;
+  box-shadow: 0 0 0 2px var(--paper), 0 4px 0 0 var(--shadow);
+  cursor: default;
+}
+
+#count.hidden { display: none; }
+#count.alert { background: var(--warn); color: var(--warn-ink); animation: blink 1s steps(2, jump-none) infinite; }
+
+#sessions {
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 232px;
+  max-height: 140px;
+  overflow: hidden auto;
+  margin: var(--px) var(--px) calc(var(--px) * 3 - var(--pad-top, 0px));
+  padding: 6px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--accent) 9%, var(--paper));
+  box-shadow:
+    0 calc(var(--px) * -1) 0 0 var(--accent),
+    0 var(--px) 0 0 var(--accent),
+    calc(var(--px) * -1) 0 0 0 var(--accent),
+    var(--px) 0 0 0 var(--accent),
+    0 calc(var(--px) * 2) 0 0 var(--shadow);
+}
+
+#sessions.hidden { display: none; }
+
+#sessions .row {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 3px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+#sessions .row:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+#sessions .row:disabled { cursor: default; }
+
+.row-badge {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 700 10px/1 "Consolas", ui-monospace, monospace;
+}
+
+.row[data-state="waiting"] .row-badge,
+.row[data-state="insist"] .row-badge { background: var(--warn); color: var(--warn-ink); }
+.row[data-state="error"] .row-badge { background: var(--err); color: var(--err-ink); }
+
+.row-body { min-width: 0; display: flex; flex-direction: column; }
+
+.row-title {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--accent) 55%, var(--muted));
+}
+
+.row-text {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

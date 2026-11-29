@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Click to go there**: clicking the pet while an agent waits for you (or
+  clicking its bubble) brings the agent's terminal or editor to the front
+  (Windows).
+- **Approvals**: the bubble says which tool needs your approval, a short chime
+  plays (right-click → Sound alerts to turn it off) and the pet stops waiting
+  as soon as you answer.
+- **Several sessions**: a count next to the pet; hover it for the list of
+  sessions and click one to go to its window. A session waiting for you stays
+  on screen while the others keep working.
+- **Time**: how long the agent has been working, and how long a task took.
+- **Errors that mean something**: a failed command shows its telling line
+  (test summary, first error); commands that merely exit non-zero stay quiet.
+- **Today's summary** in the evening and from the menu: tasks finished, agent
+  working time, errors.
+- An existing Claude Code connection is brought up to date on start (new hook
+  events, new program path).
+
 ## 0.1.1
 
 - The speech bubble sits right above the pet's head again. In 0.1.0 the

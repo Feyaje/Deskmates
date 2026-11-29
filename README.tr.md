@@ -35,6 +35,17 @@ bir kopyasını yanında tutar (`*.deskmates-backup`). Kaldırmak için yeniden 
 
 - **Claude Code** (`~/.claude/settings.json`): Claude çalışırken çalışır, izin
   isterken seni bekler, bitince sevinir. Yeni oturumlarda devreye girer.
+- **Onay bekleyince** hangi araç için beklediğini söyler, kısa bir ses çalar,
+  bir dakika sonra ısrar eder (sesi sağ tık → **Sesli uyarı** ile kapatabilirsin).
+- **Tıkla, pencereye git**: beklerken maskota ya da balona tıklayınca ajanın
+  çalıştığı terminal veya editör öne gelir (Windows).
+- **Birden çok oturum**: iki ve daha fazla ajan çalışırken maskotun yanında
+  sayı çıkar; üzerine gelince liste açılır, satıra tıklayınca o pencereye gider.
+- **Süre**: balon ajanın ne kadardır çalıştığını, iş bitince ne kadar sürdüğünü yazar.
+- **Anlamlı hata**: başarısız komutun asıl satırını gösterir; yalnızca sıfır
+  dışı çıkış kodu veren komutlarda (sonuç bulamayan `grep` gibi) sessiz kalır.
+- **Günlük özet**: akşam (ve menüden) bugün kaç iş bittiğini ve ajanların ne
+  kadar çalıştığını söyler.
 - **Codex** (`~/.codex/config.toml`): her tur bitince sevinir, son mesajı
   gösterir. Bağladıktan sonra Codex'i yeniden aç. Codex'te zaten başka bir
   `notify` programı varsa Deskmates ona dokunmaz.

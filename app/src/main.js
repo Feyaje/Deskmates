@@ -156,6 +156,9 @@ function fitWindow() {
   const m = pet.character?.manifest;
   const pad = m?.padTop || 0;
   document.documentElement.style.setProperty("--pad-top", `${pad * pet.scale}px`);
+  // Built-in sheets centre a 48 px drawing in the frame; the session count sits next to it.
+  const side = pad && m.frameWidth > 48 ? (m.frameWidth - 48) / 2 : 0;
+  document.documentElement.style.setProperty("--pad-side", `${side * pet.scale}px`);
   const frame = (m?.frameHeight || 48) - pad;
   return invoke("fit_window", { scale: pet.scale, frame }).catch(() => {});
 }
@@ -186,6 +189,7 @@ function syncMenu() {
       lang,
       theme,
       facing,
+      sound: soundOn,
       scale: pet.scale,
       current: pet.character?.manifest.id ?? "",
       characters: characters.map((c) => [c.manifest.id, displayName(c)]),
@@ -193,22 +197,28 @@ function syncMenu() {
   }).catch(() => {});
 }
 
-function showBubble(message, source, url, ms, state, project) {
+let bubbleSession = null; // agent session the bubble is about (click: go to its window)
+
+function showBubble(message, source, url, ms, state, project, session = null) {
   clearTimeout(bubbleTimer);
+  clearTimeout(restoreTimer);
   if (!message) {
     bubble.classList.add("hidden");
     return;
   }
+  hideList();
   const text = window.t(lang, message);
   bubbleText.textContent = text;
   bubble.title = text;
   const name = SOURCE_NAMES[source] ?? source ?? "";
-  bubbleSrc.textContent = project ? (name ? `${name} · ${project}` : project) : name;
+  bubbleSrc.textContent = [name, project, sessionTime(session)].filter(Boolean).join(" · ");
   const s = state || pet.state || "idle";
   bubble.dataset.state = s;
   bubbleBadge.textContent = BADGES[s] ?? BADGES.idle;
   bubbleUrl = url || null;
+  bubbleSession = session;
   bubble.classList.toggle("link", !!bubbleUrl);
+  bubble.classList.toggle("jump", !bubbleUrl && !!session?.window);
   bubble.classList.remove("hidden");
   fitBubble();
   bubbleTimer = setTimeout(() => bubble.classList.add("hidden"), ms);
@@ -290,7 +300,9 @@ function setMood(state, duration) {
     insistTimer = setTimeout(() => {
       if (mood !== "waiting") return;
       setMood("insist", WAITING_TIMEOUT_MS - INSIST_AFTER_MS);
-      showBubble("@stillWaiting", null, null, 15000, "insist");
+      const w = waitingSession();
+      showBubble("@stillWaiting", w?.source ?? null, null, 15000, "insist", w?.project, w);
+      chime(true);
     }, INSIST_AFTER_MS);
   }
 }
@@ -298,15 +310,244 @@ function setMood(state, duration) {
 function handleEvent(ev) {
   if (!ev) return;
   let state = ev.state;
+  const s = trackSession(ev);
+  const started = s ? s.startedAt : workStartedAt;
+  const turnDone = !!s && state === "happy" && ev.message !== "@subagentDone";
   // A long stretch of work that ends well deserves the big celebration.
-  if (state === "happy" && ev.source && workStartedAt && Date.now() - workStartedAt >= LONG_WORK_MS) state = "celebrate";
+  if (state === "happy" && ev.source && started && Date.now() - started >= LONG_WORK_MS) state = "celebrate";
   if (state === "happy" || state === "celebrate") workStartedAt = 0;
+  if (turnDone) finishTurn(s);
+  if (s && state === "error") addStats({ errors: 1 });
   if (ev.message?.startsWith("@helper") || ev.message?.startsWith("@tool:Task") || ev.message?.startsWith("@tool:Agent")) showMini();
-  if (ev.source === "claude-code" && (ev.message === "@subagentDone" || ev.message === "@done")) miniDone();
+  if (ev.source === "claude-code" && (ev.message === "@subagentDone" || ev.message?.startsWith("@done"))) miniDone();
+  renderSessions();
+
+  // Another session is waiting for you: that stays on screen. A finished turn
+  // still gets a short bubble, then the request comes back.
+  const waiter = waitingSession();
+  if (waiter && waiter !== s) {
+    if (turnDone && ev.message) {
+      showBubble(ev.message, ev.source, null, 4000, "happy", ev.project, s);
+      clearTimeout(restoreTimer);
+      restoreTimer = setTimeout(() => showWaiting(waiter), 4000);
+    }
+    return;
+  }
+
   if (state) setMood(state, ev.duration);
+  if (state === "waiting" && ev.source) chime();
   if (ev.message) {
     const ms = state === "waiting" ? Math.max(ev.duration || 0, 15000) : ev.duration || BUBBLE_MS;
-    showBubble(ev.message, ev.source, ev.url, ms, state, ev.project);
+    showBubble(ev.message, ev.source, ev.url, ms, state, ev.project, s);
+  }
+}
+
+// ---------------------------------------------------------------- agent sessions
+// Every Claude Code / Codex session is followed on its own: what it does, the
+// window it runs in, how long it has been at it. Several at once show a count.
+const SESSION_STALE_MS = 10 * 60 * 1000;
+const ACTIVE_STATES = new Set([...WORK_STATES, "waiting", "insist", "error"]);
+const sessions = new Map();
+let restoreTimer = null;
+
+function trackSession(ev) {
+  if (!ev.session || !ev.source) return null;
+  const key = `${ev.source}:${ev.session}`;
+  if (ev.state === "sleep") {
+    // Session closed.
+    sessions.delete(key);
+    return null;
+  }
+  let s = sessions.get(key);
+  if (!s) sessions.set(key, (s = { key, source: ev.source, startedAt: 0, tookMs: 0 }));
+  const now = Date.now();
+  s.lastAt = now;
+  if (ev.project) s.project = ev.project;
+  if (ev.window) s.window = ev.window;
+  if (ev.state) s.state = ev.state;
+  if (ev.message) s.message = ev.message;
+  if (WORK_STATES.has(ev.state) && !s.startedAt) {
+    s.startedAt = now;
+    s.tookMs = 0;
+  }
+  return s;
+}
+
+function finishTurn(s) {
+  if (s.startedAt) {
+    s.tookMs = Date.now() - s.startedAt;
+    addStats({ done: 1, workMs: s.tookMs });
+  } else {
+    addStats({ done: 1 });
+  }
+  s.startedAt = 0;
+}
+
+function activeSessions() {
+  const now = Date.now();
+  for (const [k, s] of sessions) if (now - s.lastAt > SESSION_STALE_MS) sessions.delete(k);
+  return [...sessions.values()].filter((s) => ACTIVE_STATES.has(s.state));
+}
+
+function waitingSession() {
+  return activeSessions().find((s) => s.state === "waiting" || s.state === "insist") || null;
+}
+
+function showWaiting(s) {
+  if (waitingSession() !== s) return;
+  setMood("waiting", 0);
+  showBubble(s.message || "@needsYou", s.source, null, 15000, "waiting", s.project, s);
+}
+
+// "3 dk" / "2 sa 5 dk" (en: "3 min" / "2 h 5 min").
+function formatDuration(ms) {
+  const d = window.DeskmatesI18n[lang] || window.DeskmatesI18n.en;
+  const min = Math.max(1, Math.round(ms / 60000));
+  if (min < 60) return `${min} ${d.min}`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `${h} ${d.hour} ${m} ${d.min}` : `${h} ${d.hour}`;
+}
+
+// How long the session has been working (shown from one minute on), or how long the finished turn took.
+function sessionTime(s) {
+  if (!s) return "";
+  if (s.startedAt && Date.now() - s.startedAt >= 60000) return formatDuration(Date.now() - s.startedAt);
+  if (!s.startedAt && s.tookMs >= 60000) return window.t(lang, "@took", formatDuration(s.tookMs));
+  return "";
+}
+
+// Click: bring the agent's window to the front. False when there is none (any more).
+async function goToSession(s) {
+  if (!s?.window) return false;
+  const ok = await invoke("focus_window", { handle: s.window }).catch(() => false);
+  if (!ok) s.window = null;
+  return !!ok;
+}
+
+const countEl = document.getElementById("count");
+const listEl = document.getElementById("sessions");
+let listTimer = null;
+
+function renderSessions() {
+  const list = activeSessions();
+  countEl.textContent = String(list.length);
+  countEl.classList.toggle("hidden", list.length < 2);
+  countEl.classList.toggle("alert", list.some((s) => s.state === "waiting" || s.state === "insist"));
+  if (list.length < 2) hideList();
+  else if (!listEl.classList.contains("hidden")) fillList(list);
+}
+
+function fillList(list) {
+  listEl.replaceChildren(
+    ...list.map((s) => {
+      const row = document.createElement("button");
+      row.className = "row";
+      row.dataset.state = s.state;
+      const badge = document.createElement("span");
+      badge.className = "row-badge";
+      badge.textContent = BADGES[s.state] ?? BADGES.idle;
+      const body = document.createElement("span");
+      body.className = "row-body";
+      const title = document.createElement("span");
+      title.className = "row-title";
+      title.textContent = [SOURCE_NAMES[s.source] ?? s.source, s.project, sessionTime(s)].filter(Boolean).join(" · ");
+      const text = document.createElement("span");
+      text.className = "row-text";
+      text.textContent = window.t(lang, s.message || `@${s.state}`);
+      body.append(title, text);
+      row.append(badge, body);
+      row.disabled = !s.window;
+      row.addEventListener("click", () => goToSession(s).then(hideList));
+      return row;
+    }),
+  );
+}
+
+function showList() {
+  clearTimeout(listTimer);
+  const list = activeSessions();
+  if (list.length < 2) return;
+  fillList(list);
+  bubble.classList.add("hidden");
+  listEl.classList.remove("hidden");
+}
+
+function hideList() {
+  clearTimeout(listTimer);
+  listEl.classList.add("hidden");
+}
+
+for (const el of [countEl, listEl]) {
+  el.addEventListener("mouseenter", showList);
+  el.addEventListener("mouseleave", () => {
+    clearTimeout(listTimer);
+    listTimer = setTimeout(hideList, 400);
+  });
+}
+
+// ---------------------------------------------------------------- sound
+// A short two-note chime when an agent needs you (menu: Sound alerts).
+let soundOn = store.get("sound", true);
+let audio = null;
+let lastChime = 0;
+
+function chime(urgent = false) {
+  if (!soundOn || Date.now() - lastChime < 5000) return;
+  lastChime = Date.now();
+  try {
+    audio = audio || new AudioContext();
+    const notes = urgent ? [988, 1319, 988, 1319] : [784, 1175];
+    notes.forEach((f, i) => {
+      const t = audio.currentTime + i * 0.12;
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.type = "square";
+      osc.frequency.value = f;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.06, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(t);
+      osc.stop(t + 0.12);
+    });
+  } catch {}
+}
+
+// ---------------------------------------------------------------- today's summary
+// Finished agent turns, agent working time and errors per day; the pet tells
+// them in the evening (once, from SUMMARY_HOUR on) or from the menu.
+const SUMMARY_HOUR = 18;
+
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function addStats(delta) {
+  const key = `stats.${today()}`;
+  const s = store.get(key, { done: 0, workMs: 0, errors: 0 });
+  for (const [k, v] of Object.entries(delta)) s[k] = (s[k] || 0) + v;
+  store.set(key, s);
+}
+
+function summaryMessage() {
+  const s = store.get(`stats.${today()}`, { done: 0, workMs: 0, errors: 0 });
+  if (!s.done) return window.t(lang, "@summaryNone");
+  let text = window.t(lang, "@summary", String(s.done), formatDuration(s.workMs || 0));
+  if (s.errors) text += " " + window.t(lang, "@summaryErrors", String(s.errors));
+  return text;
+}
+
+function showSummary() {
+  store.set("summaryShown", today());
+  handleEvent({ state: "celebrate", message: summaryMessage(), duration: 12000 });
+}
+
+function checkEveningSummary() {
+  const s = store.get(`stats.${today()}`, null);
+  if (new Date().getHours() >= SUMMARY_HOUR && s?.done && store.get("summaryShown", "") !== today() && mood === "idle" && !dragging) {
+    showSummary();
   }
 }
 
@@ -518,8 +759,12 @@ window.addEventListener("mousemove", (e) => {
 });
 window.addEventListener("mouseup", () => {
   if (down && !down.dragging) {
+    const bubbleShown = !bubble.classList.contains("hidden");
+    const waiter = waitingSession();
     if (mood === "sleep" || mood === "yawn") handleEvent({ state: "wake", message: "@wake", duration: 1400 });
-    else if (bubbleUrl && !bubble.classList.contains("hidden")) openLink();
+    else if (bubbleUrl && bubbleShown) openLink();
+    // Waiting for you: a click takes you to the agent's window.
+    else if ((mood === "waiting" || mood === "insist") && waiter?.window) goToSession(waiter);
     else petThePet();
   }
   down = null;
@@ -541,7 +786,10 @@ window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (k === "f5" || ((e.ctrlKey || e.metaKey) && ["r", "p", "f", "g", "u", "s"].includes(k))) e.preventDefault();
 });
-bubble.addEventListener("click", openLink);
+bubble.addEventListener("click", () => {
+  if (bubbleUrl) openLink();
+  else if (bubbleSession?.window) goToSession(bubbleSession).then((ok) => ok && bubble.classList.add("hidden"));
+});
 
 function openLink() {
   if (!bubbleUrl) return;
@@ -571,6 +819,10 @@ async function main() {
   }
   await checkTaskbar(false);
   followCursor();
+  setInterval(() => {
+    renderSessions();
+    checkEveningSummary();
+  }, 60 * 1000);
 
   watchDragEnd();
   await listen("pet-event", (e) => handleEvent(e.payload));
@@ -578,6 +830,16 @@ async function main() {
     const id = e.payload;
     if (id === "next") selectCharacter(currentIndex() + 1);
     else if (id === "demo") playDemo();
+    else if (id === "summary") showSummary();
+    else if (id === "sound") {
+      soundOn = !soundOn;
+      store.set("sound", soundOn);
+      syncMenu();
+      if (soundOn) {
+        lastChime = 0;
+        chime();
+      }
+    }
     else if (id.startsWith("char:")) {
       const i = characters.findIndex((c) => c.manifest.id === id.slice(5));
       if (i >= 0) selectCharacter(i);

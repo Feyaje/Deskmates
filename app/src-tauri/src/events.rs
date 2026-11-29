@@ -41,6 +41,12 @@ pub struct PetEvent {
     /// Project (folder) the event is about, shown next to the source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// Agent session the event belongs to, so parallel sessions can be told apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Native handle of the window the agent runs in (clicking the pet focuses it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<u64>,
 }
 
 impl PetEvent {
@@ -52,6 +58,8 @@ impl PetEvent {
             url: None,
             duration: None,
             project: None,
+            session: None,
+            window: None,
         }
     }
 
@@ -66,6 +74,9 @@ impl PetEvent {
         }
         if let Some(p) = &self.project {
             self.project = Some(truncate(p.trim(), 40)).filter(|p| !p.is_empty());
+        }
+        if let Some(s) = &self.session {
+            self.session = Some(truncate(s.trim(), 64)).filter(|s| !s.is_empty());
         }
         if let Some(u) = &self.url {
             if !(u.starts_with("https://") || u.starts_with("http://")) {
@@ -170,6 +181,38 @@ pub fn last_assistant_text(path: &str) -> Option<String> {
     None
 }
 
+/// "Claude needs your permission to use Bash" -> "@permission|Bash".
+fn permission_message(message: Option<String>) -> String {
+    let tool = message.as_deref().and_then(|m| m.split("permission to use ").nth(1)).map(|t| tool_label(t.trim()));
+    match tool {
+        Some(t) if !t.is_empty() => format!("@permission|{t}"),
+        _ => "@permission".into(),
+    }
+}
+
+/// The most telling line of a failed tool's error: a test summary ("3 failed"),
+/// else a line saying "error", else the first line that is not just "Exit code N".
+/// `None` when there is nothing but an exit code (grep finding nothing, `test -f`):
+/// that is normal for agents and not worth an alarm.
+pub fn error_line(error: &str) -> Option<String> {
+    let lines: Vec<&str> = error
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("Exit code"))
+        .collect();
+    let has = |l: &str, words: &[&str]| {
+        let low = l.to_lowercase();
+        words.iter().any(|w| low.contains(w))
+    };
+    let summary = lines.iter().find(|l| {
+        has(l, &[" failed", " failing", "test result: failed", "tests failed"]) && l.chars().any(|c| c.is_ascii_digit())
+    });
+    let pick = summary
+        .or_else(|| lines.iter().find(|l| has(l, &["error", "exception", "fatal", "panicked"])))
+        .or_else(|| lines.first())?;
+    Some(truncate(&pick.replace('`', ""), 140))
+}
+
 /// Claude Code hook payload (read from the hook's stdin and POSTed as-is).
 pub fn from_claude_code(v: &Value) -> Option<PetEvent> {
     let src = "claude-code";
@@ -190,9 +233,30 @@ pub fn from_claude_code(v: &Value) -> Option<PetEvent> {
             let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
             PetEvent::new(state, tool.map(|t| describe_tool(&t, &input)), src)
         }
-        "PostToolUse" => PetEvent::new("working", None, src),
+        // A tool finished: keep its animation (and stop waiting after an approval).
+        "PostToolUse" => PetEvent::new(s(v, "tool_name").as_deref().map(state_for_tool).unwrap_or("working"), None, src),
+        "PostToolUseFailure" => {
+            let tool = s(v, "tool_name").unwrap_or_default();
+            let line = s(v, "error").and_then(|e| error_line(&e));
+            if v.get("is_interrupt").and_then(|i| i.as_bool()) == Some(true) || line.is_none() {
+                PetEvent::new(state_for_tool(&tool), None, src)
+            } else {
+                let mut e = PetEvent::new("error", line.map(|l| format!("@failedWith|{l}")), src);
+                e.duration = Some(6000);
+                e
+            }
+        }
         "PreCompact" => PetEvent::new("working", Some("@compacting".into()), src),
-        "Notification" => PetEvent::new("waiting", s(v, "message").or(Some("@needsYou".into())), src),
+        "Notification" => {
+            let message = s(v, "message");
+            let msg = match s(v, "notification_type").as_deref() {
+                Some("permission_prompt") => permission_message(message),
+                Some("idle_prompt") => "@needsYou".into(),
+                _ if message.as_deref().is_some_and(|m| m.contains("permission to use")) => permission_message(message),
+                _ => message.unwrap_or_else(|| "@needsYou".into()),
+            };
+            PetEvent::new("waiting", Some(msg), src)
+        }
         "Stop" => {
             let summary = s(v, "transcript_path").and_then(|p| last_assistant_text(&p));
             let msg = summary.map(|t| format!("@doneWith|{t}")).unwrap_or_else(|| "@done".into());
@@ -209,12 +273,20 @@ pub fn from_claude_code(v: &Value) -> Option<PetEvent> {
         _ => return None,
     };
     e.project = s(v, "cwd").map(|c| file_name(&c));
+    e.session = s(v, "session_id");
+    e.window = v.get("deskmates_window").and_then(|w| w.as_u64());
     Some(e)
 }
 
 /// Codex `notify` payload, e.g. {"type":"agent-turn-complete","last-assistant-message":"..."}.
 pub fn from_codex(v: &Value) -> Option<PetEvent> {
-    let src = "codex";
+    let mut e = codex_event(v, "codex")?;
+    e.session = s(v, "thread-id").or_else(|| s(v, "thread_id"));
+    e.window = v.get("deskmates_window").and_then(|w| w.as_u64());
+    Some(e)
+}
+
+fn codex_event(v: &Value, src: &str) -> Option<PetEvent> {
     match s(v, "type")?.as_str() {
         "agent-turn-complete" => {
             let msg = s(v, "last-assistant-message")
@@ -365,6 +437,45 @@ mod tests {
         assert_eq!(stop.message.as_deref(), Some("@doneWith|Fixed the tail in pati."));
         let _ = std::fs::remove_file(&path);
         assert_eq!(last_assistant_text("C:/not-a-transcript.txt"), None);
+    }
+
+    #[test]
+    fn approvals_say_which_tool() {
+        let e = from_claude_code(&json!({"hook_event_name":"Notification","notification_type":"permission_prompt",
+            "message":"Claude needs your permission to use Bash","session_id":"abc","deskmates_window":77})).unwrap();
+        assert_eq!(e.message.as_deref(), Some("@permission|Bash"));
+        assert_eq!(e.session.as_deref(), Some("abc"));
+        assert_eq!(e.window, Some(77));
+        let idle = from_claude_code(&json!({"hook_event_name":"Notification","notification_type":"idle_prompt","message":"Claude is waiting for your input"})).unwrap();
+        assert_eq!(idle.message.as_deref(), Some("@needsYou"));
+        let after = from_claude_code(&json!({"hook_event_name":"PostToolUse","tool_name":"Bash"})).unwrap();
+        assert_eq!(after.state.as_deref(), Some("terminal"));
+        assert_eq!(after.message, None);
+    }
+
+    #[test]
+    fn failures_show_the_telling_line() {
+        assert_eq!(error_line("Exit code 1"), None);
+        assert_eq!(error_line("Exit code 1\n\n"), None);
+        assert_eq!(error_line("Exit code 101\nrunning 3 tests\ntest a ... FAILED\ntest result: FAILED. 2 passed; 1 failed").as_deref(),
+            Some("test result: FAILED. 2 passed; 1 failed"));
+        assert_eq!(error_line("Exit code 1\nnpm WARN x\nError: Cannot find module 'y'").as_deref(), Some("Error: Cannot find module 'y'"));
+        assert_eq!(error_line("File does not exist.").as_deref(), Some("File does not exist."));
+
+        let e = from_claude_code(&json!({"hook_event_name":"PostToolUseFailure","tool_name":"Bash","error":"Exit code 1\nerror[E0425]: cannot find value `x`"})).unwrap();
+        assert_eq!(e.state.as_deref(), Some("error"));
+        assert_eq!(e.message.as_deref(), Some("@failedWith|error[E0425]: cannot find value x"));
+        let quiet = from_claude_code(&json!({"hook_event_name":"PostToolUseFailure","tool_name":"Bash","error":"Exit code 1"})).unwrap();
+        assert_eq!(quiet.state.as_deref(), Some("terminal"));
+        let stopped = from_claude_code(&json!({"hook_event_name":"PostToolUseFailure","tool_name":"Bash","error":"boom","is_interrupt":true})).unwrap();
+        assert_eq!(stopped.message, None);
+    }
+
+    #[test]
+    fn codex_carries_thread_and_window() {
+        let e = from_codex(&json!({"type":"agent-turn-complete","thread-id":"t1","deskmates_window":5})).unwrap();
+        assert_eq!(e.session.as_deref(), Some("t1"));
+        assert_eq!(e.window, Some(5));
     }
 
     #[test]

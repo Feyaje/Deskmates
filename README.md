@@ -74,6 +74,17 @@ of the original next to it (`*.deskmates-backup`); click again to disconnect.
   shows the last message. Restart Codex after connecting. Codex allows only one
   `notify` program; if you already have one, Deskmates leaves it alone.
 
+What the pet does for you while agents work:
+
+| | |
+|---|---|
+| **Needs you** | When an agent asks for approval the pet says which tool ("Needs your approval: Bash"), plays a short chime and insists after a minute. Turn the sound off with right-click → **Sound alerts**. |
+| **Click to go there** | Click the pet while it waits (or click the bubble) and the agent's window, terminal or editor, comes to the front (Windows). |
+| **Several sessions** | With two or more agents at work a number appears next to the pet; hover it for the list, click a row to jump to that window. A session waiting for you stays on screen while the others work. |
+| **How long** | The bubble shows how long the agent has been working, and how long a finished task took. |
+| **Real errors** | A failed command shows its telling line ("test result: FAILED. 12 passed; 2 failed"). Commands that only exit non-zero, like a `grep` that finds nothing, stay quiet. |
+| **Today's summary** | In the evening (and from the menu) the pet tells you how many agent tasks finished today and how long the agents worked. |
+
 The hooks call the Deskmates program itself (`deskmates --hook claude-code`,
 `deskmates --codex`), so nothing else needs to be installed. Prefer to do it by
 hand? See [`integrations/claude-code`](integrations/claude-code/settings.json)
