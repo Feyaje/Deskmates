@@ -4,6 +4,7 @@
   "nameEn": "Chip",
   "author": "Deskmates",
   "license": "CC0-1.0",
+  "accent": "#40b0a8",
   "sheet": "sheet.png",
   "frameWidth": 48,
   "frameHeight": 48,

@@ -1,3 +1,36 @@
+/* Colours: --accent comes from the character (character.json "accent"),
+   --accent-ink is black or white for contrast; both are set by main.js.
+   Theme: <html data-theme="light|dark">, or the system setting when unset. */
+:root {
+  --accent: #7c6cf0;
+  --accent-ink: #ffffff;
+  --px: 3px;
+  --paper: #fffdf6;
+  --ink: #26262e;
+  --muted: #6e6e80;
+  --shadow: rgba(20, 20, 30, 0.22);
+  --warn: #f0a020;
+  --warn-ink: #26262e;
+  --err: #e5484d;
+  --err-ink: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #1c1c24;
+    --ink: #f3f3f7;
+    --muted: #a8a8bc;
+    --shadow: rgba(0, 0, 0, 0.45);
+  }
+}
+
+:root[data-theme="dark"] {
+  --paper: #1c1c24;
+  --ink: #f3f3f7;
+  --muted: #a8a8bc;
+  --shadow: rgba(0, 0, 0, 0.45);
+}
+
 html, body {
   margin: 0;
   height: 100%;
@@ -27,54 +60,114 @@ html, body {
 
 #pet:active { cursor: grabbing; }
 
+/* ---------- speech bubble: pixel box in the character's colour ---------- */
+
 #bubble {
+  --edge: var(--accent);
+  --badge: var(--accent);
+  --badge-ink: var(--accent-ink);
   position: relative;
-  max-width: 230px;
-  margin-bottom: 6px;
-  padding: 7px 11px 8px;
-  border-radius: 12px;
-  background: #fffdf6;
-  color: #2b2b33;
-  border: 2px solid #2b2b33;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 222px;
+  margin: var(--px) var(--px) calc(var(--px) * 5);
+  padding: 7px 10px 8px 8px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--paper));
+  color: var(--ink);
   font-size: 13px;
   line-height: 1.35;
   box-sizing: border-box;
-  transition: opacity 0.18s ease, transform 0.18s ease;
   word-wrap: break-word;
+  /* A 3px "pixel" outline with square-notched corners, plus a hard drop shadow. */
+  box-shadow:
+    0 calc(var(--px) * -1) 0 0 var(--edge),
+    0 var(--px) 0 0 var(--edge),
+    calc(var(--px) * -1) 0 0 0 var(--edge),
+    var(--px) 0 0 0 var(--edge),
+    0 calc(var(--px) * 2) 0 0 var(--shadow);
+  transform-origin: 50% 100%;
+  transition: opacity 0.15s steps(3), transform 0.15s steps(3);
 }
 
+/* Stepped tail pointing at the pet. */
 #bubble::after {
   content: "";
   position: absolute;
   left: 50%;
-  bottom: -8px;
-  width: 10px;
-  height: 10px;
-  background: #fffdf6;
-  border-right: 2px solid #2b2b33;
-  border-bottom: 2px solid #2b2b33;
-  transform: translateX(-50%) rotate(45deg);
+  bottom: calc(var(--px) * -3);
+  width: calc(var(--px) * 4);
+  height: calc(var(--px) * 2);
+  transform: translateX(-50%);
+  background: var(--edge);
+  clip-path: polygon(0 0, 100% 0, 100% 50%, 75% 50%, 75% 100%, 25% 100%, 25% 50%, 0 50%);
 }
 
 #bubble.hidden {
   opacity: 0;
-  transform: translateY(6px);
+  transform: scale(0.85);
   pointer-events: none;
 }
 
+#bubble-badge {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  display: grid;
+  place-items: center;
+  background: var(--badge);
+  color: var(--badge-ink);
+  font: 700 12px/1 "Consolas", ui-monospace, monospace;
+  box-shadow: inset 0 -2px 0 0 rgba(0, 0, 0, 0.18);
+}
+
+#bubble-body { min-width: 0; }
+
 #bubble.link { cursor: pointer; }
-#bubble.link #bubble-text { text-decoration: underline; text-underline-offset: 2px; }
+#bubble.link #bubble-text {
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
 
 #bubble-src {
   display: block;
-  margin-top: 2px;
-  font-size: 11px;
-  color: #77778a;
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--accent) 55%, var(--muted));
 }
 
 #bubble-src:empty { display: none; }
 
-@media (prefers-color-scheme: dark) {
-  #bubble, #bubble::after { background: #24242c; color: #f1f1f5; border-color: #f1f1f5; }
-  #bubble-src { color: #a5a5b8; }
+/* State colours: the frame always keeps the character's colour; the badge
+   (and a light tint) shows the state. Errors are red, "needs you" is amber. */
+#bubble[data-state="error"] {
+  --badge: var(--err);
+  --badge-ink: var(--err-ink);
+  background: color-mix(in srgb, var(--err) 8%, color-mix(in srgb, var(--accent) 6%, var(--paper)));
+}
+
+#bubble[data-state="waiting"] {
+  --badge: var(--warn);
+  --badge-ink: var(--warn-ink);
+  background: color-mix(in srgb, var(--warn) 8%, color-mix(in srgb, var(--accent) 6%, var(--paper)));
+}
+
+#bubble[data-state="waiting"] #bubble-badge { animation: blink 1s steps(2, jump-none) infinite; }
+
+#bubble[data-state="sleep"] { --edge: color-mix(in srgb, var(--accent) 45%, var(--muted)); }
+
+@keyframes blink {
+  from { opacity: 1; }
+  to { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #bubble { transition: none; }
+  #bubble[data-state="waiting"] #bubble-badge { animation: none; }
 }

@@ -406,6 +406,13 @@ def frame(ch, body, state, f):
     return img
 
 
+# Bubble accent colour per character (see app/src/style.css).
+ACCENTS = {
+    "kivilcim": "#e87828", "demli": "#b03818", "karti": "#e8b830", "bloki": "#5fa847",
+    "mantar": "#d03840", "simit": "#c07838", "pati": "#e0849a", "cip": "#40b0a8",
+}
+
+
 def main():
     index = []
     for ch in CHARACTERS:
@@ -423,6 +430,7 @@ def main():
             "nameEn": ch["en"],
             "author": "Deskmates",
             "license": "CC0-1.0",
+            "accent": ACCENTS[ch["id"]],
             "sheet": "sheet.png",
             "frameWidth": FRAME,
             "frameHeight": FRAME,

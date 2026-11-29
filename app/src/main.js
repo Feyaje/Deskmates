@@ -27,6 +27,7 @@ const petEl = document.getElementById("pet");
 const bubble = document.getElementById("bubble");
 const bubbleText = document.getElementById("bubble-text");
 const bubbleSrc = document.getElementById("bubble-src");
+const bubbleBadge = document.getElementById("bubble-badge");
 const pet = new SpritePet(petEl);
 
 let characters = [];
@@ -35,6 +36,69 @@ let revertTimer = null;
 let bubbleTimer = null;
 let sleepTimer = null;
 let bubbleUrl = null;
+let theme = store.get("theme", "auto");
+
+const BADGES = { idle: "•", working: "…", happy: "✓", waiting: "?", error: "!", sleep: "z" };
+const DEFAULT_ACCENT = "#7c6cf0";
+
+function applyTheme() {
+  if (theme === "auto") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+}
+
+function inkFor(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? "#1b1b22" : "#ffffff";
+}
+
+// Dominant saturated colour of the idle frame, for characters without "accent".
+function accentFromSheet(c) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const m = c.manifest;
+        const row = (m.states.idle || Object.values(m.states)[0]).row;
+        const cv = document.createElement("canvas");
+        cv.width = m.frameWidth;
+        cv.height = m.frameHeight;
+        const ctx = cv.getContext("2d");
+        ctx.drawImage(img, 0, row * m.frameHeight, m.frameWidth, m.frameHeight, 0, 0, m.frameWidth, m.frameHeight);
+        const data = ctx.getImageData(0, 0, m.frameWidth, m.frameHeight).data;
+        const counts = new Map();
+        for (let i = 0; i < data.length; i += 4) {
+          const [r, g, b, a] = [data[i], data[i + 1], data[i + 2], data[i + 3]];
+          const max = Math.max(r, g, b), min = Math.min(r, g, b);
+          if (a < 200 || max < 64 || max - min < 60) continue;
+          const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+          counts.set(key, (counts.get(key) || 0) + 1);
+        }
+        let best = null, n = 0;
+        for (const [k, v] of counts) if (v > n) [best, n] = [k, v];
+        if (best === null) return resolve(DEFAULT_ACCENT);
+        const rgb = [(best >> 10) & 31, (best >> 5) & 31, best & 31].map((v) => (v << 3).toString(16).padStart(2, "0"));
+        resolve(`#${rgb.join("")}`);
+      } catch {
+        resolve(DEFAULT_ACCENT);
+      }
+    };
+    img.onerror = () => resolve(DEFAULT_ACCENT);
+    img.src = c.sheetUrl;
+  });
+}
+
+async function applyAccent(c) {
+  let accent = c.manifest.accent;
+  if (!/^#[0-9a-f]{6}$/i.test(accent || "")) accent = c.accent || (c.accent = await accentFromSheet(c));
+  if (pet.character !== c) return;
+  const root = document.documentElement.style;
+  root.setProperty("--accent", accent);
+  root.setProperty("--accent-ink", inkFor(accent));
+}
 
 const SOURCE_NAMES = { "claude-code": "Claude Code", codex: "Codex", mudget: "Mudget Studio", cli: "" };
 
@@ -72,6 +136,7 @@ function selectCharacter(index, greet = true) {
   const c = characters[i];
   store.set("character", c.manifest.id);
   pet.setCharacter(c);
+  applyAccent(c);
   syncMenu();
   if (greet) handleEvent({ state: "happy", message: window.t(lang, "@hello", displayName(c)), duration: 2500 });
 }
@@ -81,6 +146,7 @@ function syncMenu() {
   invoke("sync_ui", {
     state: {
       lang,
+      theme,
       scale: pet.scale,
       current: pet.character?.manifest.id ?? "",
       characters: characters.map((c) => [c.manifest.id, displayName(c)]),
@@ -88,7 +154,7 @@ function syncMenu() {
   }).catch(() => {});
 }
 
-function showBubble(message, source, url, ms) {
+function showBubble(message, source, url, ms, state) {
   clearTimeout(bubbleTimer);
   if (!message) {
     bubble.classList.add("hidden");
@@ -96,6 +162,9 @@ function showBubble(message, source, url, ms) {
   }
   bubbleText.textContent = window.t(lang, message);
   bubbleSrc.textContent = SOURCE_NAMES[source] ?? source ?? "";
+  const s = state || pet.state || "idle";
+  bubble.dataset.state = s;
+  bubbleBadge.textContent = BADGES[s] ?? BADGES.idle;
   bubbleUrl = url || null;
   bubble.classList.toggle("link", !!bubbleUrl);
   bubble.classList.remove("hidden");
@@ -125,7 +194,7 @@ function handleEvent(ev) {
   if (ev.state) setState(ev.state, ev.duration);
   if (ev.message) {
     const ms = ev.state === "waiting" ? Math.max(ev.duration || 0, 15000) : ev.duration || BUBBLE_MS;
-    showBubble(ev.message, ev.source, ev.url, ms);
+    showBubble(ev.message, ev.source, ev.url, ms, ev.state);
   }
 }
 
@@ -184,6 +253,7 @@ function currentIndex() {
 }
 
 async function main() {
+  applyTheme();
   pet.setScale(store.get("scale", 3));
   characters = await loadCharacters();
   const saved = store.get("character", "kivilcim");
@@ -211,6 +281,12 @@ async function main() {
       store.set("scale", s);
       pet.setScale(s);
       syncMenu();
+    } else if (id.startsWith("theme-")) {
+      theme = id.slice(6);
+      store.set("theme", theme);
+      applyTheme();
+      syncMenu();
+      handleEvent({ state: "happy", message: window.t(lang, "@hello", displayName(pet.character)), duration: 2500 });
     } else if (id.startsWith("lang-")) {
       lang = id.slice(5);
       store.set("lang", lang);

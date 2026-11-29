@@ -17,6 +17,7 @@ my-pet/
   "nameEn": "My Pet",
   "author": "your-github-name",
   "license": "CC0-1.0",
+  "accent": "#e87828",
   "sheet": "sheet.png",
   "frameWidth": 48,
   "frameHeight": 48,
@@ -35,6 +36,8 @@ my-pet/
 - Any frame size works; 32–64 px pixel art looks best (it is scaled up with
   nearest-neighbour).
 - A missing state falls back to `idle`.
+- `accent` (optional) colours the speech bubble's frame and badge. Without it,
+  the most common bright colour of the idle frame is used.
 
 ### Rules for the built-in set
 

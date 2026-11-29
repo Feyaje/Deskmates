@@ -4,6 +4,7 @@
   "nameEn": "Paws",
   "author": "Deskmates",
   "license": "CC0-1.0",
+  "accent": "#e0849a",
   "sheet": "sheet.png",
   "frameWidth": 48,
   "frameHeight": 48,

@@ -28,15 +28,22 @@ struct UserCharacter {
 #[derive(Clone, Debug, Deserialize)]
 struct UiState {
     lang: String,
+    /// "auto", "light" or "dark".
+    #[serde(default = "auto_theme")]
+    theme: String,
     scale: u8,
     current: String,
     /// (id, display name) in the UI's order.
     characters: Vec<(String, String)>,
 }
 
+fn auto_theme() -> String {
+    "auto".into()
+}
+
 impl Default for UiState {
     fn default() -> Self {
-        UiState { lang: "en".into(), scale: 3, current: String::new(), characters: Vec::new() }
+        UiState { lang: "en".into(), theme: auto_theme(), scale: 3, current: String::new(), characters: Vec::new() }
     }
 }
 
@@ -119,6 +126,10 @@ fn label(lang: &str, key: &str) -> &'static str {
         "medium" => if tr { "Orta" } else { "Medium" },
         "large" => if tr { "Büyük" } else { "Large" },
         "language" => if tr { "Dil" } else { "Language" },
+        "theme" => if tr { "Tema" } else { "Theme" },
+        "auto" => if tr { "Sistemle aynı" } else { "Match system" },
+        "light" => if tr { "Açık" } else { "Light" },
+        "dark" => if tr { "Koyu" } else { "Dark" },
         "connect" => if tr { "Bağlantılar" } else { "Connections" },
         "claude" => if tr { "Claude Code'a bağlı" } else { "Connected to Claude Code" },
         "codex" => if tr { "Codex'e bağlı" } else { "Connected to Codex" },
@@ -160,6 +171,9 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         ],
     )?;
 
+    let theme_item = |key: &'static str| CheckMenuItem::with_id(app, format!("theme-{key}"), l(key), true, ui.theme == key, None::<&str>);
+    let theme = Submenu::with_items(app, l("theme"), true, &[&theme_item("auto")?, &theme_item("light")?, &theme_item("dark")?])?;
+
     let connect = Submenu::with_items(
         app,
         l("connect"),
@@ -175,6 +189,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &[
             &characters,
             &size,
+            &theme,
             &lang,
             &connect,
             &PredefinedMenuItem::separator(app)?,

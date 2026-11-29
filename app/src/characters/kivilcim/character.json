@@ -4,6 +4,7 @@
   "nameEn": "Spark",
   "author": "Deskmates",
   "license": "CC0-1.0",
+  "accent": "#e87828",
   "sheet": "sheet.png",
   "frameWidth": 48,
   "frameHeight": 48,
