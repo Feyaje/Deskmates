@@ -98,6 +98,91 @@
       "row": 17,
       "frames": 4,
       "fps": 8
+    },
+    "look_down": {
+      "row": 18,
+      "frames": 4,
+      "fps": 2
+    },
+    "look_ul": {
+      "row": 19,
+      "frames": 4,
+      "fps": 2
+    },
+    "look_ur": {
+      "row": 20,
+      "frames": 4,
+      "fps": 2
+    },
+    "look_dl": {
+      "row": 21,
+      "frames": 4,
+      "fps": 2
+    },
+    "look_dr": {
+      "row": 22,
+      "frames": 4,
+      "fps": 2
+    },
+    "sit_left": {
+      "row": 23,
+      "frames": 4,
+      "fps": 3
+    },
+    "sit_right": {
+      "row": 24,
+      "frames": 4,
+      "fps": 3
+    },
+    "sit_up": {
+      "row": 25,
+      "frames": 4,
+      "fps": 3
+    },
+    "sit_down": {
+      "row": 26,
+      "frames": 4,
+      "fps": 3
+    },
+    "sit_ul": {
+      "row": 27,
+      "frames": 4,
+      "fps": 3
+    },
+    "sit_ur": {
+      "row": 28,
+      "frames": 4,
+      "fps": 3
+    },
+    "sit_dl": {
+      "row": 29,
+      "frames": 4,
+      "fps": 3
+    },
+    "sit_dr": {
+      "row": 30,
+      "frames": 4,
+      "fps": 3
+    },
+    "drag_left": {
+      "row": 31,
+      "frames": 4,
+      "fps": 8
+    },
+    "drag_right": {
+      "row": 32,
+      "frames": 4,
+      "fps": 8
+    },
+    "drag_up": {
+      "row": 33,
+      "frames": 4,
+      "fps": 8
+    },
+    "drag_down": {
+      "row": 34,
+      "frames": 4,
+      "fps": 8
     }
   }
 }

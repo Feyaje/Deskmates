@@ -36,10 +36,13 @@ my-pet/
 - Any frame size works; 32–64 px pixel art looks best (it is scaled up with
   nearest-neighbour).
 - The six states above are the core set. Built-in characters also have
-  `reading`, `terminal`, `celebrate`, `wave`, `dragged`, `sit`, `look_left`,
-  `look_right`, `look_up`, `yawn`, `wake` and `insist` (6 frames for
-  `celebrate`, 4 for the rest). A character without them falls back to the
-  closest core state (see `FALLBACK` in `app/src/pet.js`); anything else
+  `reading`, `terminal`, `celebrate`, `wave`, `dragged`, `sit`, `yawn`,
+  `wake`, `insist`, eight looking directions while standing (`look_left`,
+  `look_right`, `look_up`, `look_down`, `look_ul`, `look_ur`, `look_dl`,
+  `look_dr`) and while sitting (`sit_left` ... `sit_dr`), and four drag
+  directions (`drag_left`, `drag_right`, `drag_up`, `drag_down`). 6 frames
+  for `celebrate`, 4 for the rest. A character without them falls back to the
+  closest state they do have (see `FALLBACK` in `app/src/pet.js`: `sit_left` -> `sit` -> `idle`); anything else
   missing falls back to `idle`.
 - In `sit` the seat (bottom of the body) is 6 px above the bottom of the frame;
   the app lowers the window by that much so the legs hang in front of the

@@ -202,16 +202,19 @@ const LONG_WORK_MS = 3 * 60 * 1000;
 let mood = "idle";
 let dragging = false;
 let onTaskbar = false;
-let look = "idle";
+let lookDir = ""; // where the eyes follow the cursor: "", left, ur, ...
+let dragDir = ""; // which way the pet is being pulled: "", left, right, up, down
+let dragStillTimer = null;
+let lastMove = null;
 let workStartedAt = 0;
 let insistTimer = null;
 let lastWave = 0;
 
 function displayState() {
-  if (dragging) return "dragged";
+  if (dragging) return dragDir ? `drag_${dragDir}` : "dragged";
   if (mood !== "idle") return mood;
-  if (onTaskbar) return "sit";
-  return look;
+  if (onTaskbar) return lookDir ? `sit_${lookDir}` : "sit";
+  return lookDir ? `look_${lookDir}` : "idle";
 }
 
 // In "sit" the seat is this many sprite pixels above the feet (SEAT_ROW in
@@ -223,7 +226,7 @@ let sittingPose = false;
 function render() {
   const state = displayState();
   pet.setState(state);
-  const sitting = state === "sit";
+  const sitting = state === "sit" || state.startsWith("sit_");
   if (onTaskbar && sitting !== sittingPose) {
     sittingPose = sitting;
     invoke("snap_to_taskbar", { sink: sinkPx(), sitting }).catch(() => {});
@@ -298,22 +301,27 @@ async function playDemo() {
 }
 
 // ---------------------------------------------------------------- eyes follow the cursor
+// 8 directions around the pet; close to it (inside DEAD_ZONE) it looks ahead.
+const DIRS8 = ["right", "dr", "down", "dl", "left", "ul", "up", "ur"];
+const DEAD_ZONE = 70;
+
+function directionTo(dx, dy) {
+  if (Math.hypot(dx, dy) < DEAD_ZONE) return "";
+  const sector = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
+  return DIRS8[(sector + 8) % 8];
+}
+
+// Whenever the pet is idle (standing or sitting on the taskbar) its eyes follow the cursor.
 async function followCursor() {
-  if (mood === "idle" && !dragging && !onTaskbar && !document.hidden) {
+  if (mood === "idle" && !dragging && !document.hidden) {
     const off = await invoke("cursor_offset").catch(() => null);
-    let next = "idle";
-    if (off) {
-      const [dx, dy] = off;
-      if (dy < -150 && Math.abs(dx) < 120) next = "look_up";
-      else if (dx < -90) next = "look_left";
-      else if (dx > 90) next = "look_right";
-    }
-    if (next !== look) {
-      look = next;
+    const next = off ? directionTo(off[0], off[1]) : "";
+    if (next !== lookDir) {
+      lookDir = next;
       render();
     }
   }
-  setTimeout(followCursor, 400);
+  setTimeout(followCursor, 250);
 }
 
 // ---------------------------------------------------------------- mini helper (subagents)
@@ -396,6 +404,8 @@ function scheduleSnap(ms) {
 
 async function checkTaskbar(afterDrag) {
   dragging = false;
+  dragDir = "";
+  lastMove = null;
   // Sit down when the pet is idle; otherwise stand on the taskbar.
   const sitting = mood === "idle";
   const res = await invoke("snap_to_taskbar", { sink: sinkPx(), sitting }).catch(() => null);
@@ -405,9 +415,38 @@ async function checkTaskbar(afterDrag) {
   render();
 }
 
+// While dragged, the window position tells which way the pet is pulled.
+function trackDrag(pos) {
+  const now = performance.now();
+  if (lastMove && pos) {
+    const dt = Math.max(1, now - lastMove.t);
+    const vx = (pos.x - lastMove.x) / dt;
+    const vy = (pos.y - lastMove.y) / dt;
+    let next = dragDir;
+    if (Math.hypot(vx, vy) > 0.15) {
+      next = Math.abs(vx) >= Math.abs(vy) ? (vx < 0 ? "left" : "right") : vy < 0 ? "up" : "down";
+    }
+    if (next !== dragDir) {
+      dragDir = next;
+      render();
+    }
+  }
+  lastMove = pos ? { x: pos.x, y: pos.y, t: now } : null;
+  // Held still: hang there again.
+  clearTimeout(dragStillTimer);
+  dragStillTimer = setTimeout(() => {
+    if (dragDir) {
+      dragDir = "";
+      render();
+    }
+  }, 180);
+}
+
 function watchDragEnd() {
-  tauri?.window?.getCurrentWindow().onMoved(() => {
-    if (userDragging) scheduleSnap(150);
+  tauri?.window?.getCurrentWindow().onMoved((e) => {
+    if (!userDragging) return;
+    trackDrag(e.payload);
+    scheduleSnap(150);
   });
 }
 

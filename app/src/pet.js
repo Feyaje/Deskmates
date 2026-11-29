@@ -5,9 +5,13 @@
 // (for example a user-made one) does not have them.
 const FALLBACK = {
   reading: "working", terminal: "working", celebrate: "happy", wave: "happy",
-  dragged: "waiting", sit: "idle", look_left: "idle", look_right: "idle", look_up: "idle",
-  yawn: "sleep", wake: "happy", insist: "waiting",
+  dragged: "waiting", sit: "idle", yawn: "sleep", wake: "happy", insist: "waiting",
 };
+for (const d of ["left", "right", "up", "down", "ul", "ur", "dl", "dr"]) {
+  FALLBACK[`look_${d}`] = "idle";
+  FALLBACK[`sit_${d}`] = "sit";
+}
+for (const d of ["left", "right", "up", "down"]) FALLBACK[`drag_${d}`] = "dragged";
 
 class SpritePet {
   constructor(el) {
@@ -45,7 +49,9 @@ class SpritePet {
 
   stateInfo(state) {
     const states = this.character.manifest.states;
-    return states[state] || states[FALLBACK[state]] || states.idle;
+    // Follow the fallback chain (sit_left -> sit -> idle) to the first state the sheet has.
+    for (let s = state; s; s = FALLBACK[s]) if (states[s]) return states[s];
+    return states.idle;
   }
 
   setState(state, force = false) {

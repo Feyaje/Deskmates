@@ -16,16 +16,26 @@ FRAME = 48
 # The first six are the core states every character must have; the rest are
 # extra animations the app falls back from when a character lacks them
 # (see FALLBACK in app/src/pet.js).
+# Directions the eyes follow the cursor in, and the pull directions of a drag.
+LOOK_DIRS = {
+    "left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1),
+    "ul": (-1, -1), "ur": (1, -1), "dl": (-1, 1), "dr": (1, 1),
+}
+DRAG_DIRS = ("left", "right", "up", "down")
 STATES = [
     "idle", "working", "happy", "waiting", "error", "sleep",
     "reading", "terminal", "celebrate", "wave", "dragged", "sit",
     "look_left", "look_right", "look_up", "yawn", "wake", "insist",
-]
+    # added later; the order above must not change (rows are positions)
+    "look_down", "look_ul", "look_ur", "look_dl", "look_dr",
+] + [f"sit_{d}" for d in LOOK_DIRS] + [f"drag_{d}" for d in DRAG_DIRS]
 FRAMES = {"celebrate": 6}
 FPS = {
     "idle": 3, "working": 8, "happy": 8, "waiting": 3, "error": 8, "sleep": 2,
     "reading": 3, "terminal": 6, "celebrate": 10, "wave": 6, "dragged": 6, "sit": 3,
     "look_left": 2, "look_right": 2, "look_up": 2, "yawn": 3, "wake": 4, "insist": 8,
+    **{f"look_{d}": 2 for d in LOOK_DIRS}, **{f"sit_{d}": 3 for d in LOOK_DIRS},
+    **{f"drag_{d}": 8 for d in DRAG_DIRS},
 }
 MAX_FRAMES = max([4] + list(FRAMES.values()))
 # In "sit" the body ends just above this row and the legs hang below it; the
@@ -244,8 +254,11 @@ def draw_eye(img, x, y, kind, face):
         sq = face.get("square")
         w = 2
         h = 2 if sq else 3
-        oy = {"up": -1, "down": 1}.get(kind, 0)
-        ox = {"side": 1, "left": -1}.get(kind, 0)
+        if isinstance(kind, tuple):
+            ox, oy = kind
+        else:
+            oy = {"up": -1, "down": 1}.get(kind, 0)
+            ox = {"side": 1, "left": -1}.get(kind, 0)
         for dx in range(w):
             for dy in range(h):
                 put(img, x - 1 + dx + ox, y - 1 + dy + oy, c)
@@ -430,11 +443,19 @@ def hand(img, ch, x, y):
     put(img, x + 2, y - 1, fill); put(img, x + 3, y - 1, ol); put(img, x + 2, y - 2, ol); put(img, x + 2, y, ol)
 
 
-def layer(ch, body, eyes, mouth):
-    """Body with its face, as one image (so it can be moved, squashed or rotated)."""
+def layer(ch, body, eyes, mouth, face=(0, 0)):
+    """Body with its face, as one image (so it can be moved, squashed or rotated).
+    `face` shifts the whole face (eyes, mouth, blush) to turn the head."""
     out = body.copy()
-    draw_face(out, ch, eyes, mouth, 0, 0)
+    draw_face(out, ch, eyes, mouth, face[0], face[1])
     return out
+
+
+def look_face(d, f):
+    """Eyes and face offset for looking in direction d; frame 3 blinks."""
+    dx, dy = d
+    eyes = "closed" if f == 3 else (dx, dy)
+    return eyes, (dx * 2, dy)
 
 
 def squash(img, sx, sy):
@@ -558,31 +579,57 @@ def extra_frame(ch, body, state, f):
         lifted = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
         lifted.alpha_composite(layer(ch, body, "open", "o"), (0, -2))
         img.alpha_composite(lifted.rotate(angle, resample=Image.NEAREST, center=(24, 6)))
-    elif state == "sit" and ch["id"] == "kivilcim":
-        # No legs for the sun: its bottom ray is the foot and dangles over the edge.
-        swung = render_body(ch, leg=(0.0, 0.2, 0.0, -0.2)[f])
-        img.alpha_composite(layer(ch, swung, "happy" if f == 3 else "open", "smile"))
-    elif state == "sit":
-        swing = (0, 2, 0, -2)[f]
-        pet = squash(layer(ch, body, "happy" if f == 3 else "open", "smile"), 1.06, 0.88)
-        img.alpha_composite(pet, (0, -3))
-        ol = ch["outline"]
-        leg, leg_dark, pad = limb_colours(ch)
-        for lx, sw in ((18, swing), (28, -swing)):  # legs dangling over the taskbar edge
-            for y in range(SEAT_ROW, 47):
-                x = lx + (sw * (y - SEAT_ROW)) // 4
-                put(img, x - 1, y, ol); put(img, x, y, leg); put(img, x + 1, y, leg_dark); put(img, x + 2, y, ol)
-            x = lx + sw
-            put(img, x, 46, pad or leg_dark); put(img, x + 1, 46, pad or leg_dark)
-            for dx in range(-1, 3):
-                put(img, x + dx, 47, ol)
+    elif state == "sit" or state.startswith("sit_"):
+        d = LOOK_DIRS.get(state[4:], (0, 0))
+        if d == (0, 0):
+            eyes, face = ("happy" if f == 3 else "open"), (0, 0)
+        else:
+            eyes, face = look_face(d, f)
+        if ch["id"] == "kivilcim":
+            # No legs for the sun: its bottom ray is the foot and dangles over the edge.
+            swung = render_body(ch, leg=(0.0, 0.2, 0.0, -0.2)[f])
+            img.alpha_composite(layer(ch, swung, eyes, "smile", face))
+        else:
+            swing = (0, 2, 0, -2)[f]
+            pet = squash(layer(ch, body, eyes, "smile", face), 1.06, 0.88)
+            img.alpha_composite(pet, (d[0], -3))
+            ol = ch["outline"]
+            leg, leg_dark, pad = limb_colours(ch)
+            for lx, sw in ((18, swing), (28, -swing)):  # legs dangling over the taskbar edge
+                for y in range(SEAT_ROW, 47):
+                    x = lx + (sw * (y - SEAT_ROW)) // 4
+                    put(img, x - 1, y, ol); put(img, x, y, leg); put(img, x + 1, y, leg_dark); put(img, x + 2, y, ol)
+                x = lx + sw
+                put(img, x, 46, pad or leg_dark); put(img, x + 1, 46, pad or leg_dark)
+                for dx in range(-1, 3):
+                    put(img, x + dx, 47, ol)
         steam_ok = True
-    elif state in ("look_left", "look_right", "look_up"):
-        kind = {"look_left": "left", "look_right": "side", "look_up": "up"}[state]
-        dx = {"look_left": -1, "look_right": 1, "look_up": 0}[state]
-        dy = (0, 0, 1, 1)[f] - (1 if state == "look_up" else 0)
+    elif state.startswith("drag_"):
+        # Pulled by the scruff: the body trails behind the pull and looks where it goes.
+        d = LOOK_DIRS[state[5:]]
+        wob = (0, 2, 0, -2)[f]
+        pet = layer(ch, body, d, "open", (d[0] * 2, d[1]))
+        if d[1] < 0:
+            pet = squash(pet, 0.94, 1.06)
+        elif d[1] > 0:
+            pet = squash(pet, 1.06, 0.92)
+        # PIL rotates counter-clockwise: a positive angle swings the bottom to the
+        # right, which is where it trails when pulled to the left.
+        angle = -d[0] * 16 + wob if d[0] else wob
+        lifted = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
+        lifted.alpha_composite(pet, (0, -2))
+        img.alpha_composite(lifted.rotate(angle, resample=Image.NEAREST, center=(24, 6)))
+        if d[0]:  # speed lines behind it
+            for i, ly in enumerate((18, 26, 34)):
+                for k in range(3 + (f + i) % 2):
+                    x = (40 + k * 2) if d[0] < 0 else (7 - k * 2)
+                    put(img, x, ly, (220, 225, 240, 150))
+    elif state.startswith("look_"):
+        d = LOOK_DIRS[state[5:]]
+        eyes, face = look_face(d, f)
+        bob = (0, 0, 1, 1)[f]
         ground_shadow(img, 0)
-        img.alpha_composite(layer(ch, body, "closed" if f == 3 else kind, "smile"), (dx, dy))
+        img.alpha_composite(layer(ch, body, eyes, "smile", face), (d[0], bob + min(0, d[1])))
         steam_ok = True
     elif state == "yawn":
         stretch = (1.0, 1.06, 1.08, 0.96)[f]
