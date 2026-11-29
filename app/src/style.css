@@ -136,6 +136,7 @@ html, body {
 /* ---------- speech bubble: pixel box in the character's colour ---------- */
 
 #bubble {
+  z-index: 2; /* above the pet's empty top rows it overlaps */
   --edge: var(--accent);
   --badge: var(--accent);
   --badge-ink: var(--accent-ink);
@@ -144,7 +145,8 @@ html, body {
   align-items: flex-start;
   gap: 8px;
   max-width: 222px;
-  margin: var(--px) var(--px) calc(var(--px) * 5);
+  /* --pad-top: empty rows above the drawing, the bubble overlaps them (main.js). */
+  margin: var(--px) var(--px) calc(var(--px) * 5 - var(--pad-top, 0px));
   padding: 7px 10px 8px 8px;
   background: color-mix(in srgb, var(--accent) 9%, var(--paper));
   color: var(--ink);

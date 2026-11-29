@@ -150,8 +150,13 @@ function fitBubble() {
 window.addEventListener("resize", fitBubble);
 
 // The window grows with the pet (frame size x scale), keeping its bottom edge.
+// The empty rows above the drawing (padTop) are shared with the speech bubble:
+// it sits over them, right above the head, and the window does not grow for them.
 function fitWindow() {
-  const frame = pet.character?.manifest.frameHeight || 48;
+  const m = pet.character?.manifest;
+  const pad = m?.padTop || 0;
+  document.documentElement.style.setProperty("--pad-top", `${pad * pet.scale}px`);
+  const frame = (m?.frameHeight || 48) - pad;
   return invoke("fit_window", { scale: pet.scale, frame }).catch(() => {});
 }
 
