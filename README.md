@@ -50,7 +50,7 @@ curl -X POST http://127.0.0.1:47321/event -d '{"state":"error","message":"Tests 
 | `url` | Opened when the bubble is clicked (http/https only) |
 | `duration` | ms before returning to idle |
 
-Or with the CLI (`npm i -g deskmates`):
+Or with the CLI (not on npm yet: `node cli/deskmate.mjs`, or `npm i -g ./cli` from this repo):
 
 ```bash
 deskmate say "Build finished" --state happy
