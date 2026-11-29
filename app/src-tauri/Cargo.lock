@@ -743,6 +743,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tiny_http",
  "toml_edit 0.22.27",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -92,6 +92,52 @@ fn place_default(app: AppHandle) {
     let _ = win.set_position(PhysicalPosition::new(x, y));
 }
 
+/// How close (logical px) the pet's bottom must be to the taskbar to snap.
+const SNAP_DISTANCE: f64 = 18.0;
+/// The page keeps this much (CSS px) under the pet's feet; snapping lets the feet touch the taskbar.
+const FEET_GAP: f64 = 4.0;
+
+/// Where the window's top should go to sit on the bottom of the work area
+/// (the top of a bottom taskbar), or `None` when it is too far away.
+/// All values are physical pixels.
+fn snap_target_y(win_y: i32, win_h: u32, work_bottom: i32, scale: f64) -> Option<i32> {
+    let target = work_bottom - win_h as i32 + (FEET_GAP * scale).round() as i32;
+    let dist = (win_y - target).abs() as f64;
+    (dist <= SNAP_DISTANCE * scale).then_some(target)
+}
+
+/// Called after a drag ends: sits the pet on the taskbar when it was dropped
+/// close to it. Returns true when the pet moved onto the taskbar.
+#[tauri::command]
+fn snap_to_taskbar(app: AppHandle) -> bool {
+    let Some(win) = app.get_webview_window("main") else { return false };
+    let (Ok(pos), Ok(size), Ok(scale)) = (win.outer_position(), win.outer_size(), win.scale_factor()) else { return false };
+    let Ok(Some(monitor)) = win.current_monitor() else { return false };
+    let area = monitor.work_area();
+    let work_bottom = area.position.y + area.size.height as i32;
+    match snap_target_y(pos.y, size.height, work_bottom, scale) {
+        Some(y) if y != pos.y => win.set_position(PhysicalPosition::new(pos.x, y)).is_ok(),
+        _ => false,
+    }
+}
+
+/// Whether the left mouse button is held anywhere on screen. The pet window
+/// gets no mouseup after an OS drag, so this tells the UI when a drag has
+/// really ended (snapping earlier would fight the drag).
+#[tauri::command]
+fn mouse_button_down() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        // SAFETY: GetAsyncKeyState only reads the global key state.
+        unsafe { (GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000) != 0 }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 #[tauri::command]
 fn api_port() -> u16 {
     server::port()
@@ -309,7 +355,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(AppState(Mutex::new(UiState::default())))
-        .invoke_handler(tauri::generate_handler![list_user_characters, place_default, api_port, sync_ui, show_menu])
+        .invoke_handler(tauri::generate_handler![list_user_characters, place_default, api_port, sync_ui, show_menu, snap_to_taskbar, mouse_button_down])
         .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
         .setup(|app| {
             let handle = app.handle().clone();
@@ -320,4 +366,22 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("error while running Deskmates");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::snap_target_y;
+
+    #[test]
+    fn snaps_only_when_close() {
+        // 290 px window, work area ends at 1392 (taskbar below), 100 % scale.
+        let target = 1392 - 290 + 4;
+        assert_eq!(snap_target_y(target - 10, 290, 1392, 1.0), Some(target));
+        assert_eq!(snap_target_y(target + 15, 290, 1392, 1.0), Some(target));
+        assert_eq!(snap_target_y(target - 40, 290, 1392, 1.0), None);
+        // 150 % scale: distances grow with it.
+        let t2 = 1392 - 435 + 6;
+        assert_eq!(snap_target_y(t2 - 25, 435, 1392, 1.5), Some(t2));
+        assert_eq!(snap_target_y(t2 - 30, 435, 1392, 1.5), None);
+    }
 }

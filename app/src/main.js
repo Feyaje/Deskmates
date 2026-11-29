@@ -209,6 +209,33 @@ async function playDemo() {
 
 // --- pointer: click = pet / open link, drag = move window
 let down = null;
+let userDragging = false;
+let snapTimer = null;
+
+// After a drag the pet sits on the taskbar if it was dropped near it. The
+// snap waits until the window has stopped moving and the mouse button is up,
+// so it never fights a drag that is still going on.
+function scheduleSnap(ms) {
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(async () => {
+    if (!userDragging) return;
+    if (await invoke("mouse_button_down")) return scheduleSnap(80);
+    userDragging = false;
+    if (await invoke("snap_to_taskbar")) land();
+  }, ms);
+}
+
+function watchDragEnd() {
+  tauri?.window?.getCurrentWindow().onMoved(() => {
+    if (userDragging) scheduleSnap(150);
+  });
+}
+
+function land() {
+  petEl.classList.remove("land");
+  void petEl.offsetWidth;
+  petEl.classList.add("land");
+}
 petEl.addEventListener("mousedown", (e) => {
   if (e.button !== 0) return;
   down = { x: e.screenX, y: e.screenY, dragging: false };
@@ -217,6 +244,7 @@ window.addEventListener("mousemove", (e) => {
   if (!down || down.dragging) return;
   if (Math.abs(e.screenX - down.x) + Math.abs(e.screenY - down.y) > 4) {
     down.dragging = true;
+    userDragging = true;
     tauri?.window?.getCurrentWindow().startDragging();
   }
 });
@@ -268,6 +296,7 @@ async function main() {
     handleEvent({ state: "happy", message: `${hello} ${window.t(lang, "@hint")}`, duration: 12000 });
   }
 
+  watchDragEnd();
   await listen("pet-event", (e) => handleEvent(e.payload));
   await listen("tray", (e) => {
     const id = e.payload;

@@ -60,6 +60,18 @@ html, body {
 
 #pet:active { cursor: grabbing; }
 
+/* Short squash when the pet lands on the taskbar. */
+#pet.land {
+  transform-origin: 50% 100%;
+  animation: land 0.32s steps(4) 1;
+}
+
+@keyframes land {
+  0% { transform: scale(1.06, 0.86); }
+  50% { transform: scale(0.96, 1.05); }
+  100% { transform: scale(1, 1); }
+}
+
 /* ---------- speech bubble: pixel box in the character's colour ---------- */
 
 #bubble {
