@@ -131,8 +131,12 @@ def draw_simit(d):
     d.ellipse((21, 34, 27, 39), fill=0)
 
 
-def draw_pati(d):
-    d.line([(35, 40), (41, 36), (42, 29), (40, 24)], fill=1, width=3)
+def draw_pati(d, tail=1):
+    """`tail` 1 puts the tail on the right, -1 on the left (mirrored around x 24)."""
+    pts = [(35, 40), (41, 36), (42, 29), (40, 24)]
+    if tail < 0:
+        pts = [(48 - x, y) for x, y in pts]
+    d.line(pts, fill=1, width=3)
     d.polygon([(12, 24), (14, 10), (22, 18)], fill=1)
     d.polygon([(26, 18), (34, 10), (36, 24)], fill=1)
     d.polygon([(14, 19), (15, 13), (19, 17)], fill=2)
@@ -546,6 +550,19 @@ def book(img, f):
         put(img, 30, 31, ol)
 
 
+def keyboard(img, f):
+    """A small keyboard in front of the monitor; the key under a finger lights up."""
+    ol, case, key = (30, 34, 44), (150, 156, 170), (206, 210, 220)
+    for x in range(25, 43):
+        put(img, x, 44, ol); put(img, x, 47, ol)
+    for y in range(44, 48):
+        put(img, 25, y, ol); put(img, 42, y, ol)
+    for x in range(26, 42):
+        put(img, x, 45, key if x % 2 else case)
+        put(img, x, 46, case if x % 2 else key)
+    put(img, 32 + 6 * (f % 2), 45, (120, 240, 160))
+
+
 def terminal(img, f):
     """Small monitor on the right with scrolling output and a blinking cursor."""
     ol, case, screen = (30, 34, 44), (170, 176, 190), (18, 26, 34)
@@ -669,6 +686,8 @@ def extra_frame(ch, body, state, f):
         ground_shadow(img, 0, cx=26, w=19)
         img.alpha_composite(layer(ch, body, "side", "flat"), (-6, dy))
         terminal(img, f)
+        keyboard(img, f)
+        hand(img, ch, 31, 42 + (f % 2)); hand(img, ch, 37, 43 - (f % 2))
         steam_ok = True
     elif state == "celebrate":
         dy = (0, -4, -8, -9, -6, -2)[f]
@@ -765,7 +784,21 @@ def extra_frame(ch, body, state, f):
         steam(img, f)
     return img
 
+def pati_tail(state):
+    """Pati's tail stays behind it: opposite to where it looks or turns, and
+    trailing behind a drag."""
+    side = -1 if FACING > 0 else 1
+    for prefix in ("look_", "sit_", "drag_"):
+        if state.startswith(prefix):
+            d = LOOK_DIRS.get(state[len(prefix):])
+            if d and d[0]:
+                side = -d[0]
+    return side
+
+
 def frame(ch, body, state, f):
+    if ch["id"] == "pati":
+        body = render_body(ch, tail=pati_tail(state))
     extra = extra_frame(ch, body, state, f)
     if extra is not None:
         return extra
@@ -806,6 +839,8 @@ def frame(ch, body, state, f):
         steam(img, f)
     if state == "working":
         laptop(img, f)
+        # both hands on the keys, tapping in turn
+        hand(img, ch, 34, 39 + (f % 2)); hand(img, ch, 40, 40 - (f % 2))
     elif state == "happy":
         for i, (sx, sy) in enumerate(((7, 12), (41, 9), (5, 28), (43, 24))):
             star(img, sx, sy + ((f + i) % 2), (f + i) % 2)
