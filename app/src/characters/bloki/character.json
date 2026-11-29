@@ -1,0 +1,42 @@
+{
+  "id": "bloki",
+  "name": "Bloki",
+  "nameEn": "Blocky",
+  "author": "Deskmates",
+  "license": "CC0-1.0",
+  "sheet": "sheet.png",
+  "frameWidth": 48,
+  "frameHeight": 48,
+  "states": {
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "fps": 3
+    },
+    "working": {
+      "row": 1,
+      "frames": 4,
+      "fps": 8
+    },
+    "happy": {
+      "row": 2,
+      "frames": 4,
+      "fps": 8
+    },
+    "waiting": {
+      "row": 3,
+      "frames": 4,
+      "fps": 3
+    },
+    "error": {
+      "row": 4,
+      "frames": 4,
+      "fps": 8
+    },
+    "sleep": {
+      "row": 5,
+      "frames": 4,
+      "fps": 2
+    }
+  }
+}

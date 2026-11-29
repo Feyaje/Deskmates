@@ -1,0 +1,15 @@
+{
+  "name": "deskmates",
+  "version": "0.1.0",
+  "description": "CLI for the Deskmates desktop pet: make it react from scripts, Claude Code hooks and Codex notify",
+  "type": "module",
+  "bin": {
+    "deskmate": "deskmate.mjs"
+  },
+  "files": ["deskmate.mjs"],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": ["desktop-pet", "claude-code", "codex", "mascot", "notifications"],
+  "license": "MIT"
+}

@@ -1,0 +1,9 @@
+# Add ONE of these lines to ~/.codex/config.toml (top level).
+# Codex runs the program after each agent turn and passes a JSON payload
+# as the last argument.
+
+# Option A — with Node (npm i -g deskmates):
+notify = ["deskmate", "codex"]
+
+# Option B — macOS / Linux, curl only:
+# notify = ["sh", "-c", "curl -s -m 2 -X POST --data-binary \"$1\" http://127.0.0.1:47321/hook/codex", "_"]

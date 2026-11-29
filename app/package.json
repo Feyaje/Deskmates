@@ -1,0 +1,13 @@
+{
+  "name": "deskmates-app",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "sprites": "python ../tools/generate_sprites.py"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

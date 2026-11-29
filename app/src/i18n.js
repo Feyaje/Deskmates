@@ -1,0 +1,59 @@
+// Messages starting with "@" are keys looked up here. "@key|extra" appends extra.
+// Add a language by adding an object with the same keys.
+window.DeskmatesI18n = {
+  en: {
+    ready: "Ready when you are!",
+    thinking: "Thinking…",
+    tool: "Using {0}…",
+    compacting: "Tidying up my memory…",
+    needsYou: "I need you for a sec!",
+    done: "All done!",
+    subagentDone: "A helper finished.",
+    failed: "Something went wrong.",
+    taskDone: "Task done:",
+    taskReview: "Ready for review:",
+    taskMoved: "Moved:",
+    taskCreated: "New task:",
+    taskForYou: "Your turn:",
+    bugCreated: "New bug:",
+    alreadyRunning: "I'm already here!",
+    pet: "Hehe!",
+    wake: "Huh? I'm up!",
+    hello: "Hi! I'm {0}.",
+    demo: ["Watch this!", "Working hard…", "Waiting for you…", "Oops!", "Zzz…", "Ta-da!"],
+  },
+  tr: {
+    ready: "Hazırım!",
+    thinking: "Düşünüyorum…",
+    tool: "{0} kullanıyorum…",
+    compacting: "Hafızamı topluyorum…",
+    needsYou: "Bir saniyeliğine sana ihtiyacım var!",
+    done: "Bitti!",
+    subagentDone: "Bir yardımcı işini bitirdi.",
+    failed: "Bir şeyler ters gitti.",
+    taskDone: "Kart tamamlandı:",
+    taskReview: "İncelemeye hazır:",
+    taskMoved: "Taşındı:",
+    taskCreated: "Yeni kart:",
+    taskForYou: "Sıra sende:",
+    bugCreated: "Yeni hata:",
+    alreadyRunning: "Zaten buradayım!",
+    pet: "Hihi!",
+    wake: "Ha? Uyandım!",
+    hello: "Merhaba! Ben {0}.",
+    demo: ["İzle!", "Çalışıyorum…", "Seni bekliyorum…", "Eyvah!", "Zzz…", "Tadaa!"],
+  },
+};
+
+window.t = function (lang, msg, ...args) {
+  if (!msg) return "";
+  if (msg[0] !== "@") return msg;
+  const dict = window.DeskmatesI18n[lang] || window.DeskmatesI18n.en;
+  let [key, extra] = msg.slice(1).split(/\|(.*)/s);
+  let arg = null;
+  if (key.includes(":")) [key, arg] = key.split(/:(.*)/s);
+  let text = dict[key] ?? window.DeskmatesI18n.en[key] ?? msg;
+  const fill = arg !== null ? [arg, ...args] : args;
+  text = String(text).replace(/\{(\d)\}/g, (_, i) => fill[i] ?? "");
+  return extra ? `${text} ${extra}` : text;
+};

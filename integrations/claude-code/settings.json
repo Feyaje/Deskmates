@@ -1,0 +1,11 @@
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST --data-binary @- http://127.0.0.1:47321/hook/claude-code" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST --data-binary @- http://127.0.0.1:47321/hook/claude-code" }] }],
+    "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST --data-binary @- http://127.0.0.1:47321/hook/claude-code" }] }],
+    "Notification": [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST --data-binary @- http://127.0.0.1:47321/hook/claude-code" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST --data-binary @- http://127.0.0.1:47321/hook/claude-code" }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST --data-binary @- http://127.0.0.1:47321/hook/claude-code" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST --data-binary @- http://127.0.0.1:47321/hook/claude-code" }] }]
+  }
+}
