@@ -10,8 +10,9 @@
     "left": "sheet_left.png",
     "right": "sheet_right.png"
   },
-  "frameWidth": 48,
-  "frameHeight": 48,
+  "frameWidth": 64,
+  "padTop": 16,
+  "frameHeight": 64,
   "states": {
     "idle": {
       "row": 0,

@@ -182,23 +182,28 @@ async fn mouse_button_down() -> bool {
 
 /// Window height (logical px) for a pet size: room for the pet plus a
 /// five-line speech bubble. 2× → 242, 3× → 290 (the default), 4× → 338.
-fn window_height_for(scale: u8) -> f64 {
-    146.0 + 48.0 * scale.clamp(1, 6) as f64
+fn window_height_for(scale: u8, frame: f64) -> f64 {
+    146.0 + frame.clamp(16.0, 128.0) * scale.clamp(1, 6) as f64
 }
 
 /// Resizes the window for the pet size, keeping its bottom edge where it is
 /// (so a pet sitting on the taskbar stays there).
 #[tauri::command]
-fn fit_window(app: AppHandle, scale: u8) {
+fn fit_window(app: AppHandle, scale: u8, frame: Option<f64>) {
     let Some(win) = app.get_webview_window("main") else { return };
     let (Ok(pos), Ok(size), Ok(dpi)) = (win.outer_position(), win.inner_size(), win.scale_factor()) else { return };
-    let new_h = (window_height_for(scale) * dpi).round() as u32;
+    let new_h = (window_height_for(scale, frame.unwrap_or(48.0)) * dpi).round() as u32;
     if new_h == size.height {
         return;
     }
     let bottom = pos.y + size.height as i32;
+    let mut top = bottom - new_h as i32;
+    // Never grow above the top of the screen (the bubble would be hidden).
+    if let Ok(Some(monitor)) = win.current_monitor() {
+        top = top.max(monitor.work_area().position.y);
+    }
     let _ = win.set_size(tauri::PhysicalSize::new(size.width, new_h));
-    let _ = win.set_position(PhysicalPosition::new(pos.x, bottom - new_h as i32));
+    let _ = win.set_position(PhysicalPosition::new(pos.x, top));
 }
 
 #[tauri::command]
@@ -474,9 +479,9 @@ mod tests {
 
     #[test]
     fn window_grows_with_the_pet() {
-        assert_eq!(super::window_height_for(3), 290.0);
-        assert_eq!(super::window_height_for(4), 338.0);
-        assert_eq!(super::window_height_for(2), 242.0);
+        assert_eq!(super::window_height_for(3, 48.0), 290.0);
+        assert_eq!(super::window_height_for(4, 48.0), 338.0);
+        assert_eq!(super::window_height_for(3, 64.0), 338.0);
     }
 
     #[test]

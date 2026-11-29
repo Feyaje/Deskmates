@@ -67,6 +67,9 @@ of the original next to it (`*.deskmates-backup`); click again to disconnect.
 - **Claude Code** (`~/.claude/settings.json`): the pet works while Claude
   works, waits when Claude needs permission and celebrates when it's done.
   New sessions pick it up.
+  The bubble says what Claude is doing (the command, the file it reads or
+  edits, what it searches for, which project) and, when it finishes, the
+  start of its last message.
 - **Codex** (`~/.codex/config.toml`): the pet celebrates each finished turn and
   shows the last message. Restart Codex after connecting. Codex allows only one
   `notify` program; if you already have one, Deskmates leaves it alone.

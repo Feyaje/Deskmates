@@ -12,7 +12,14 @@ import math
 import os
 from PIL import Image, ImageDraw
 
-FRAME = 48
+# All drawing uses a 48 px "logical" grid (LOGICAL). Each cell of the sheet is
+# FRAME px with that grid placed at (OX, OY): room on the sides and on top for
+# jumps, tilts, clouds and props, so nothing gets clipped. Feet stay on the
+# bottom edge (no bottom margin), which the taskbar snapping relies on.
+LOGICAL = 48
+OX, OY = 8, 16
+FRAME = LOGICAL + 2 * OX  # 64, square: LOGICAL + OY on the height
+assert FRAME == LOGICAL + OY
 # The first six are the core states every character must have; the rest are
 # extra animations the app falls back from when a character lacks them
 # (see FALLBACK in app/src/pet.js).
@@ -196,23 +203,23 @@ def run_bounds(px, x, y, k):
     while lo > 0 and px[lo - 1, y] == k:
         lo -= 1
     hi = x
-    while hi < FRAME - 1 and px[hi + 1, y] == k:
+    while hi < LOGICAL - 1 and px[hi + 1, y] == k:
         hi += 1
     return lo, hi
 
 
 def _render_body(ch, **pose):
-    reg = Image.new("L", (FRAME, FRAME), 0)
+    reg = Image.new("L", (LOGICAL, LOGICAL), 0)
     ch["draw"](ImageDraw.Draw(reg), **pose)
     px = reg.load()
-    img = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
+    img = Image.new("RGBA", (LOGICAL, LOGICAL), (0, 0, 0, 0))
     out = img.load()
 
     def r(x, y):
-        return px[x, y] if 0 <= x < FRAME and 0 <= y < FRAME else 0
+        return px[x, y] if 0 <= x < LOGICAL and 0 <= y < LOGICAL else 0
 
-    for y in range(FRAME):
-        for x in range(FRAME):
+    for y in range(LOGICAL):
+        for x in range(LOGICAL):
             k = px[x, y]
             if not k:
                 continue
@@ -235,15 +242,15 @@ def _render_body(ch, **pose):
                 c = shade(base, 0.9)
             out[x, y] = c + (255,)
     # specular dot top-left of the largest region
-    for y in range(FRAME):
-        for x in range(FRAME):
+    for y in range(LOGICAL):
+        for x in range(LOGICAL):
             if px[x, y] == 1 and r(x - 1, y) == 1 and r(x, y - 1) == 1 and r(x - 2, y) != 1 and r(x, y - 2) != 1:
                 out[x + 1, y + 1] = lighten(ch["pal"][1], 0.7) + (255,)
     # outline
     ol = ch["outline"] + (255,)
     edge = []
-    for y in range(FRAME):
-        for x in range(FRAME):
+    for y in range(LOGICAL):
+        for x in range(LOGICAL):
             if px[x, y]:
                 continue
             if any(r(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
@@ -267,10 +274,14 @@ def _render_body(ch, **pose):
         for ly in (16, 19):
             for lx in range(15, 33):
                 out[lx, ly] = shade(ch["pal"][1], 0.86) + (255,)
-    return img
+    big = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
+    big.paste(img, (OX, OY))
+    return big
 
 
 def put(img, x, y, c):
+    """Sets a pixel given in logical coordinates."""
+    x, y = x + OX, y + OY
     if 0 <= x < FRAME and 0 <= y < FRAME:
         img.putpixel((x, y), c + (255,) if len(c) == 3 else c)
 
@@ -372,7 +383,8 @@ def glyph(img, ch, x, y, color, outline=(30, 30, 40)):
             if v == "1":
                 for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                     px = x + gx + ox, y + gy + oy
-                    if 0 <= px[0] < FRAME and 0 <= px[1] < FRAME and img.getpixel(px)[3] == 0:
+                    sx, sy = px[0] + OX, px[1] + OY
+                    if 0 <= sx < FRAME and 0 <= sy < FRAME and img.getpixel((sx, sy))[3] == 0:
                         put(img, *px, outline)
     for gy, row in enumerate(rows):
         for gx, v in enumerate(row):
@@ -713,7 +725,7 @@ def extra_frame(ch, body, state, f):
         angle = (7, 2, -7, -2)[f]
         lifted = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
         lifted.alpha_composite(layer(ch, body, "open", "o"), (0, -2))
-        img.alpha_composite(lifted.rotate(angle, resample=Image.NEAREST, center=(24, 6)))
+        img.alpha_composite(lifted.rotate(angle, resample=Image.NEAREST, center=(24 + OX, 6 + OY)))
     elif state == "sit" or state.startswith("sit_"):
         d = LOOK_DIRS.get(state[4:], (0, 0))
         if d == (0, 0):
@@ -743,7 +755,7 @@ def extra_frame(ch, body, state, f):
         angle = -d[0] * 16 + wob if d[0] else wob
         lifted = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
         lifted.alpha_composite(pet, (0, -2))
-        img.alpha_composite(lifted.rotate(angle, resample=Image.NEAREST, center=(24, 6)))
+        img.alpha_composite(lifted.rotate(angle, resample=Image.NEAREST, center=(24 + OX, 6 + OY)))
         if d[0]:  # speed lines behind it
             for i, ly in enumerate((18, 26, 34)):
                 for k in range(3 + (f + i) % 2):
@@ -788,6 +800,8 @@ def pati_tail(state):
     """Pati's tail stays behind it: opposite to where it looks or turns, and
     trailing behind a drag."""
     side = -1 if FACING > 0 else 1
+    if state in ("working", "terminal"):
+        return -1  # the laptop / monitor stands on the right: keep the tail clear of it
     for prefix in ("look_", "sit_", "drag_"):
         if state.startswith(prefix):
             d = LOOK_DIRS.get(state[len(prefix):])
@@ -892,6 +906,8 @@ def main():
             # Slightly turned versions, picked from the menu (Facing).
             "facings": {"left": SHEETS[-1], "right": SHEETS[1]},
             "frameWidth": FRAME,
+            # Empty rows above the 48 px drawing grid (room for jumps and clouds).
+            "padTop": OY,
             "frameHeight": FRAME,
             "states": {st: {"row": i, "frames": frames_of(st), "fps": FPS[st]} for i, st in enumerate(STATES)},
         }

@@ -53,6 +53,10 @@ my-pet/
 - In `sit` the seat (bottom of the body) is 6 px above the bottom of the frame;
   the app lowers the window by that much so the legs hang in front of the
   taskbar.
+- `padTop` (optional) is the number of empty rows above the drawing. The
+  built-in characters draw on a 48 px grid inside 64 px frames (8 px on each
+  side, 16 px on top) so jumps, tilts, clouds and props never get clipped.
+  A frame is clipped when it has pixels on its left, right or top edge.
 - `accent` (optional) colours the speech bubble's frame and badge. Without it,
   the most common bright colour of the idle frame is used.
 

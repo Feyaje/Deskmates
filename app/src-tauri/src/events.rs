@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::io::{Read, Seek, SeekFrom};
 
 /// Core states first, then the extra animations (characters without them fall back, see pet.js).
 pub const STATES: [&str; 19] = [
@@ -37,6 +38,9 @@ pub struct PetEvent {
     /// How long (ms) the state/bubble should stay before going back to idle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration: Option<u64>,
+    /// Project (folder) the event is about, shown next to the source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 impl PetEvent {
@@ -47,6 +51,7 @@ impl PetEvent {
             source: Some(source.to_string()),
             url: None,
             duration: None,
+            project: None,
         }
     }
 
@@ -57,7 +62,10 @@ impl PetEvent {
             self.state = if STATES.contains(&s.as_str()) { Some(s) } else { None };
         }
         if let Some(m) = &self.message {
-            self.message = Some(truncate(m.trim(), 140));
+            self.message = Some(truncate(m.trim(), 200));
+        }
+        if let Some(p) = &self.project {
+            self.project = Some(truncate(p.trim(), 40)).filter(|p| !p.is_empty());
         }
         if let Some(u) = &self.url {
             if !(u.starts_with("https://") || u.starts_with("http://")) {
@@ -90,31 +98,106 @@ pub fn tool_label(tool: &str) -> String {
 }
 
 fn s(v: &Value, key: &str) -> Option<String> {
-    v.get(key).and_then(|x| x.as_str()).map(|x| x.to_string())
+    v.get(key).and_then(|x| x.as_str()).map(|x| x.to_string()).filter(|x| !x.trim().is_empty())
+}
+
+/// Last part of a file path (either slash): "C:\\a\\b\\main.rs" -> "main.rs".
+pub fn file_name(path: &str) -> String {
+    path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(path).to_string()
+}
+
+fn host(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    rest.split(['/', '?', '#']).next().unwrap_or(rest).to_string()
+}
+
+/// What a Claude Code tool call is doing, in a few words the user can follow:
+/// the command (or its description), the file, the search, the page.
+/// Returned as a translation key plus detail, e.g. "@reading|main.rs".
+pub fn describe_tool(tool: &str, input: &Value) -> String {
+    let get = |k: &str| s(input, k);
+    let detail = match tool {
+        "Bash" | "PowerShell" => get("description").or_else(|| get("command")).map(|c| ("run", truncate(&c, 120))),
+        "Read" | "NotebookRead" => get("file_path").or_else(|| get("notebook_path")).map(|p| ("reading", file_name(&p))),
+        "Edit" | "MultiEdit" | "NotebookEdit" => get("file_path").or_else(|| get("notebook_path")).map(|p| ("editing", file_name(&p))),
+        "Write" => get("file_path").map(|p| ("writing", file_name(&p))),
+        "Grep" => get("pattern").map(|p| ("searching", format!("“{}”", truncate(&p, 60)))),
+        "Glob" => get("pattern").map(|p| ("findingFiles", truncate(&p, 60))),
+        "LS" => get("path").map(|p| ("reading", file_name(&p))),
+        "WebFetch" => get("url").map(|u| ("fetching", host(&u))),
+        "WebSearch" => get("query").map(|q| ("webSearch", format!("“{}”", truncate(&q, 80)))),
+        "Task" | "Agent" => Some(("helper", get("description").map(|d| truncate(&d, 80)).unwrap_or_default())),
+        "TodoWrite" => Some(("planning", String::new())),
+        _ => None,
+    };
+    match detail {
+        Some((key, d)) if d.is_empty() => format!("@{key}"),
+        Some((key, d)) => format!("@{key}|{d}"),
+        None => format!("@tool:{}", tool_label(tool)),
+    }
+}
+
+/// The last thing Claude wrote in a session, read from the end of its
+/// transcript (JSONL), so "done" can say what was done. Only .jsonl files,
+/// only the last 512 KB.
+pub fn last_assistant_text(path: &str) -> Option<String> {
+    if !path.ends_with(".jsonl") {
+        return None;
+    }
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let start = len.saturating_sub(512 * 1024);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    for line in text.lines().rev() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        if v.get("type").and_then(|t| t.as_str()) != Some("assistant") {
+            continue;
+        }
+        let Some(content) = v.pointer("/message/content").and_then(|c| c.as_array()) else { continue };
+        let joined: Vec<&str> = content
+            .iter()
+            .filter(|c| c.get("type").and_then(|t| t.as_str()) == Some("text"))
+            .filter_map(|c| c.get("text").and_then(|t| t.as_str()))
+            .collect();
+        let plain = joined.join(" ").replace("**", "").replace('`', "").replace("# ", "");
+        if !plain.trim().is_empty() {
+            return Some(truncate(&plain, 180));
+        }
+    }
+    None
 }
 
 /// Claude Code hook payload (read from the hook's stdin and POSTed as-is).
 pub fn from_claude_code(v: &Value) -> Option<PetEvent> {
     let src = "claude-code";
     let ev = s(v, "hook_event_name")?;
-    let e = match ev.as_str() {
+    let mut e = match ev.as_str() {
         "SessionStart" => {
             let mut e = PetEvent::new("wave", Some("@ready".into()), src);
             e.duration = Some(2500);
             e
         }
-        "UserPromptSubmit" => PetEvent::new("thinking", Some("@thinking".into()), src),
+        "UserPromptSubmit" => {
+            let msg = s(v, "prompt").map(|p| format!("@thinkingAbout|“{}”", truncate(&p, 90)));
+            PetEvent::new("thinking", msg.or(Some("@thinking".into())), src)
+        }
         "PreToolUse" => {
             let tool = s(v, "tool_name");
             let state = tool.as_deref().map(state_for_tool).unwrap_or("working");
-            PetEvent::new(state, tool.map(|t| format!("@tool:{}", tool_label(&t))), src)
+            let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
+            PetEvent::new(state, tool.map(|t| describe_tool(&t, &input)), src)
         }
         "PostToolUse" => PetEvent::new("working", None, src),
         "PreCompact" => PetEvent::new("working", Some("@compacting".into()), src),
         "Notification" => PetEvent::new("waiting", s(v, "message").or(Some("@needsYou".into())), src),
         "Stop" => {
-            let mut e = PetEvent::new("happy", Some("@done".into()), src);
-            e.duration = Some(6000);
+            let summary = s(v, "transcript_path").and_then(|p| last_assistant_text(&p));
+            let msg = summary.map(|t| format!("@doneWith|{t}")).unwrap_or_else(|| "@done".into());
+            let mut e = PetEvent::new("happy", Some(msg), src);
+            e.duration = Some(10_000);
             e
         }
         "SubagentStop" => {
@@ -125,6 +208,7 @@ pub fn from_claude_code(v: &Value) -> Option<PetEvent> {
         "SessionEnd" => PetEvent::new("sleep", None, src),
         _ => return None,
     };
+    e.project = s(v, "cwd").map(|c| file_name(&c));
     Some(e)
 }
 
@@ -134,10 +218,11 @@ pub fn from_codex(v: &Value) -> Option<PetEvent> {
     match s(v, "type")?.as_str() {
         "agent-turn-complete" => {
             let msg = s(v, "last-assistant-message")
-                .map(|m| truncate(&m, 90))
+                .map(|m| truncate(&m, 180))
                 .or(Some("@done".into()));
             let mut e = PetEvent::new("happy", msg, src);
-            e.duration = Some(7000);
+            e.duration = Some(10_000);
+            e.project = s(v, "cwd").map(|c| file_name(&c));
             Some(e)
         }
         "approval-requested" | "user-input-requested" => {
@@ -247,6 +332,39 @@ mod tests {
         assert_eq!(tool_label(&"x".repeat(40)).chars().count(), 28);
         let e = from_claude_code(&json!({"hook_event_name":"PreToolUse","tool_name":"mcp__studio__create_tasks"})).unwrap();
         assert_eq!(e.message.as_deref(), Some("@tool:create tasks"));
+    }
+
+    #[test]
+    fn tool_calls_say_what_they_do() {
+        let d = |t: &str, i: Value| describe_tool(t, &i);
+        assert_eq!(d("Bash", json!({"command":"npm test","description":"Run the tests"})), "@run|Run the tests");
+        assert_eq!(d("Bash", json!({"command":"cargo build"})), "@run|cargo build");
+        assert_eq!(d("Read", json!({"file_path":"C:\\x\\src\\main.rs"})), "@reading|main.rs");
+        assert_eq!(d("Edit", json!({"file_path":"/a/b/style.css"})), "@editing|style.css");
+        assert_eq!(d("Grep", json!({"pattern":"snap_to_taskbar"})), "@searching|“snap_to_taskbar”");
+        assert_eq!(d("WebFetch", json!({"url":"https://docs.rs/tauri/latest"})), "@fetching|docs.rs");
+        assert_eq!(d("Task", json!({"description":"Check overflow"})), "@helper|Check overflow");
+        assert_eq!(d("TodoWrite", json!({})), "@planning");
+        assert_eq!(d("mcp__studio__create_tasks", json!({})), "@tool:create tasks");
+        assert_eq!(d("Read", json!({})), "@tool:Read");
+    }
+
+    #[test]
+    fn prompt_project_and_done_summary() {
+        let e = from_claude_code(&json!({"hook_event_name":"UserPromptSubmit","prompt":"fix the tail","cwd":"C:\\Users\\me\\Deskmates"})).unwrap();
+        assert_eq!(e.message.as_deref(), Some("@thinkingAbout|“fix the tail”"));
+        assert_eq!(e.project.as_deref(), Some("Deskmates"));
+
+        let path = std::env::temp_dir().join(format!("deskmates-transcript-{}.jsonl", std::process::id()));
+        std::fs::write(&path, concat!(
+            "{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}\n",
+            "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Fixed the **tail** in `pati`.\"}]}}\n",
+            "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\"}]}}\n"
+        )).unwrap();
+        let stop = from_claude_code(&json!({"hook_event_name":"Stop","transcript_path": path.to_string_lossy()})).unwrap();
+        assert_eq!(stop.message.as_deref(), Some("@doneWith|Fixed the tail in pati."));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(last_assistant_text("C:/not-a-transcript.txt"), None);
     }
 
     #[test]

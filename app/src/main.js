@@ -149,6 +149,12 @@ function fitBubble() {
 }
 window.addEventListener("resize", fitBubble);
 
+// The window grows with the pet (frame size x scale), keeping its bottom edge.
+function fitWindow() {
+  const frame = pet.character?.manifest.frameHeight || 48;
+  return invoke("fit_window", { scale: pet.scale, frame }).catch(() => {});
+}
+
 function displayName(c) {
   const m = c.manifest;
   return lang === "tr" ? m.name : m.nameEn || m.name;
@@ -160,6 +166,7 @@ function selectCharacter(index, greet = true) {
   const c = characters[i];
   store.set("character", c.manifest.id);
   pet.setCharacter(c, sheetFor(c));
+  fitWindow();
   fitBubble();
   applyAccent(c);
   syncMenu();
@@ -181,7 +188,7 @@ function syncMenu() {
   }).catch(() => {});
 }
 
-function showBubble(message, source, url, ms, state) {
+function showBubble(message, source, url, ms, state, project) {
   clearTimeout(bubbleTimer);
   if (!message) {
     bubble.classList.add("hidden");
@@ -190,7 +197,8 @@ function showBubble(message, source, url, ms, state) {
   const text = window.t(lang, message);
   bubbleText.textContent = text;
   bubble.title = text;
-  bubbleSrc.textContent = SOURCE_NAMES[source] ?? source ?? "";
+  const name = SOURCE_NAMES[source] ?? source ?? "";
+  bubbleSrc.textContent = project ? (name ? `${name} · ${project}` : project) : name;
   const s = state || pet.state || "idle";
   bubble.dataset.state = s;
   bubbleBadge.textContent = BADGES[s] ?? BADGES.idle;
@@ -289,12 +297,12 @@ function handleEvent(ev) {
   // A long stretch of work that ends well deserves the big celebration.
   if (state === "happy" && ev.source && workStartedAt && Date.now() - workStartedAt >= LONG_WORK_MS) state = "celebrate";
   if (state === "happy" || state === "celebrate") workStartedAt = 0;
-  if (ev.message?.startsWith("@tool:Task") || ev.message?.startsWith("@tool:Agent")) showMini();
+  if (ev.message?.startsWith("@helper") || ev.message?.startsWith("@tool:Task") || ev.message?.startsWith("@tool:Agent")) showMini();
   if (ev.source === "claude-code" && (ev.message === "@subagentDone" || ev.message === "@done")) miniDone();
   if (state) setMood(state, ev.duration);
   if (ev.message) {
     const ms = state === "waiting" ? Math.max(ev.duration || 0, 15000) : ev.duration || BUBBLE_MS;
-    showBubble(ev.message, ev.source, ev.url, ms, state);
+    showBubble(ev.message, ev.source, ev.url, ms, state, ev.project);
   }
 }
 
@@ -522,7 +530,7 @@ function currentIndex() {
 async function main() {
   applyTheme();
   pet.setScale(store.get("scale", 3));
-  await invoke("fit_window", { scale: pet.scale }).catch(() => {});
+
   characters = await loadCharacters();
   const saved = store.get("character", "kivilcim");
   const idx = Math.max(0, characters.findIndex((c) => c.manifest.id === saved));
@@ -551,7 +559,7 @@ async function main() {
       const s = Number(id.slice(5));
       store.set("scale", s);
       pet.setScale(s);
-      await invoke("fit_window", { scale: s }).catch(() => {});
+      await fitWindow();
       fitBubble();
       mini.setScale(miniScale());
       syncMenu();
