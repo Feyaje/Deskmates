@@ -49,12 +49,15 @@ To add one to the repo, put it in `app/src/characters/<id>/` and add the id to
 
 ## Translations
 
-Add a language object to `app/src/i18n.js` with the same keys as `en`, and a
-menu item in `app/src-tauri/src/main.rs`.
+Add a language object to `app/src/i18n.js` with the same keys as `en`, menu
+labels to `label()` in `app/src-tauri/src/main.rs`, and a language item to
+`build_menu()` there.
 
 ## Code
 
 - `app/src-tauri/src/events.rs` — maps Claude Code / Codex / Mudget payloads to pet events (has unit tests: `cargo test`)
 - `app/src-tauri/src/server.rs` — local HTTP API
+- `app/src-tauri/src/integrations.rs` — one-click Claude Code / Codex connection and the `--hook` / `--codex` command-line mode (unit tests)
+- `app/src-tauri/src/main.rs` — window, right-click and tray menu
 - `app/src/` — the pet window (plain HTML/JS, no bundler)
 - `cli/` — `deskmate` command

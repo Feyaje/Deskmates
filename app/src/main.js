@@ -72,7 +72,20 @@ function selectCharacter(index, greet = true) {
   const c = characters[i];
   store.set("character", c.manifest.id);
   pet.setCharacter(c);
+  syncMenu();
   if (greet) handleEvent({ state: "happy", message: window.t(lang, "@hello", displayName(c)), duration: 2500 });
+}
+
+// The native menus (right-click and tray) are built in Rust from this state.
+function syncMenu() {
+  invoke("sync_ui", {
+    state: {
+      lang,
+      scale: pet.scale,
+      current: pet.character?.manifest.id ?? "",
+      characters: characters.map((c) => [c.manifest.id, displayName(c)]),
+    },
+  }).catch(() => {});
 }
 
 function showBubble(message, source, url, ms) {
@@ -147,6 +160,17 @@ window.addEventListener("mouseup", () => {
   down = null;
 });
 petEl.addEventListener("dblclick", () => selectCharacter(currentIndex() + 1));
+// Replace the browser's own right-click menu (Back, Reload, Print…) with ours.
+window.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  down = null;
+  invoke("show_menu");
+});
+// Block browser shortcuts that make no sense in a pet window.
+window.addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (k === "f5" || ((e.ctrlKey || e.metaKey) && ["r", "p", "f", "g", "u", "s"].includes(k))) e.preventDefault();
+});
 bubble.addEventListener("click", openLink);
 
 function openLink() {
@@ -170,7 +194,8 @@ async function main() {
   if (!store.get("placed", false)) {
     await invoke("place_default");
     store.set("placed", true);
-    handleEvent({ state: "happy", message: window.t(lang, "@hello", displayName(characters[idx])), duration: 4000 });
+    const hello = window.t(lang, "@hello", displayName(characters[idx]));
+    handleEvent({ state: "happy", message: `${hello} ${window.t(lang, "@hint")}`, duration: 12000 });
   }
 
   await listen("pet-event", (e) => handleEvent(e.payload));
@@ -178,16 +203,22 @@ async function main() {
     const id = e.payload;
     if (id === "next") selectCharacter(currentIndex() + 1);
     else if (id === "demo") playDemo();
-    else if (id.startsWith("size-")) {
+    else if (id.startsWith("char:")) {
+      const i = characters.findIndex((c) => c.manifest.id === id.slice(5));
+      if (i >= 0) selectCharacter(i);
+    } else if (id.startsWith("size-")) {
       const s = Number(id.slice(5));
       store.set("scale", s);
       pet.setScale(s);
+      syncMenu();
     } else if (id.startsWith("lang-")) {
       lang = id.slice(5);
       store.set("lang", lang);
+      syncMenu();
       handleEvent({ state: "happy", message: window.t(lang, "@hello", displayName(pet.character)), duration: 2500 });
     }
   });
+  syncMenu();
 }
 
 main();

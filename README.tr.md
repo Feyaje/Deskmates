@@ -8,15 +8,27 @@ yaptığını gösterir: düşünüyor, çalışıyor, seni bekliyor, bitti ya d
 ## Kurulum
 
 [Releases](../../releases) sayfasından sistemine uygun kurulum dosyasını indirip
-çalıştır. Maskot sağ alt köşede belirir. Ayarlar için tepsi simgesine sağ tıkla.
-İlk açılışta sistemle birlikte başlama açılır, tepsiden kapatabilirsin.
+çalıştır. Maskot sağ alt köşede belirir. Ayarlar için maskota sağ tıkla.
+İlk açılışta sistemle birlikte başlama açılır, menüden kapatabilirsin.
 
 | İşlem | Nasıl |
 |---|---|
+| Menü (karakter, boyut, dil, bağlantılar) | Maskota ya da tepsi simgesine sağ tıkla |
 | Taşı | Sürükle |
 | Sev | Tıkla |
-| Karakter değiştir | Çift tıkla ya da tepsi → Next character |
-| Boyut, dil, otomatik başlatma | Tepsi menüsü |
+| Sonraki karakter | Çift tıkla |
+
+## Claude Code ve Codex'e bağla
+
+Maskota sağ tıkla → **Bağlantılar** → **Claude Code'a bağlı** ve/veya
+**Codex'e bağlı**. Deskmates ayar dosyasını kendisi düzenler, asıl dosyanın
+bir kopyasını yanında tutar (`*.deskmates-backup`). Kaldırmak için yeniden tıkla.
+
+- **Claude Code** (`~/.claude/settings.json`): Claude çalışırken çalışır, izin
+  isterken seni bekler, bitince sevinir. Yeni oturumlarda devreye girer.
+- **Codex** (`~/.codex/config.toml`): her tur bitince sevinir, son mesajı
+  gösterir. Bağladıktan sonra Codex'i yeniden aç. Codex'te zaten başka bir
+  `notify` programı varsa Deskmates ona dokunmaz.
 
 ## Tepki verdir
 
@@ -25,13 +37,11 @@ curl "http://127.0.0.1:47321/event?state=happy&message=Yayin%20bitti"
 deskmate say "Derleme bitti" --state happy
 ```
 
-- **Claude Code:** `integrations/claude-code/settings.json` içeriğini `~/.claude/settings.json` dosyasına ekle.
-- **Codex:** `integrations/codex/config.toml` içindeki sistemine uygun `notify` satırını `~/.codex/config.toml` dosyasına ekle.
-- **Mudget Studio:** `integrations/mudget/README.md`.
+Mudget Studio için: `integrations/mudget/README.md`.
 
 ## Kendi karakterin
 
-Tepsi → *Open my characters folder* klasörüne `character.json` + `sheet.png`
+Sağ tık → *Karakter klasörümü aç* klasörüne `character.json` + `sheet.png`
 içeren bir klasör bırak. Biçim için [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Lisans: kod MIT, karakter çizimleri CC0. Anthropic ya da OpenAI ile bağı yoktur.

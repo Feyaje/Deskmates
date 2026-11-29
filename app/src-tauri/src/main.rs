@@ -1,16 +1,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod events;
+mod integrations;
 mod server;
 
 use base64::Engine;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
+use std::io::Read;
 use std::path::PathBuf;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use std::sync::Mutex;
+use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Runtime, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_opener::OpenerExt;
 
@@ -20,6 +23,24 @@ struct UserCharacter {
     #[serde(rename = "dataUrl")]
     data_url: String,
 }
+
+/// What the menu needs to know about the pet window (sent by the UI).
+#[derive(Clone, Debug, Deserialize)]
+struct UiState {
+    lang: String,
+    scale: u8,
+    current: String,
+    /// (id, display name) in the UI's order.
+    characters: Vec<(String, String)>,
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        UiState { lang: "en".into(), scale: 3, current: String::new(), characters: Vec::new() }
+    }
+}
+
+struct AppState(Mutex<UiState>);
 
 fn user_characters_dir(app: &AppHandle) -> Option<PathBuf> {
     let dir = app.path().app_data_dir().ok()?.join("characters");
@@ -69,76 +90,157 @@ fn api_port() -> u16 {
     server::port()
 }
 
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+/// The UI reports language, size and characters; the tray menu follows.
+#[tauri::command]
+fn sync_ui(app: AppHandle, state: UiState) {
+    *app.state::<AppState>().0.lock().unwrap() = state;
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("deskmates"), build_menu(&app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+/// Right-click on the pet: the same menu as the tray, at the cursor.
+#[tauri::command]
+fn show_menu(app: AppHandle) {
+    let Some(win) = app.get_webview_window("main") else { return };
+    if let Ok(menu) = build_menu(&app) {
+        let _ = win.popup_menu(&menu);
+    }
+}
+
+// ---------- menu ----------
+
+fn label(lang: &str, key: &str) -> &'static str {
+    let tr = lang == "tr";
+    match key {
+        "characters" => if tr { "Karakter" } else { "Character" },
+        "size" => if tr { "Boyut" } else { "Size" },
+        "small" => if tr { "Küçük" } else { "Small" },
+        "medium" => if tr { "Orta" } else { "Medium" },
+        "large" => if tr { "Büyük" } else { "Large" },
+        "language" => if tr { "Dil" } else { "Language" },
+        "connect" => if tr { "Bağlantılar" } else { "Connections" },
+        "claude" => if tr { "Claude Code'a bağlı" } else { "Connected to Claude Code" },
+        "codex" => if tr { "Codex'e bağlı" } else { "Connected to Codex" },
+        "demo" => if tr { "Demoyu oynat" } else { "Play demo" },
+        "corner" => if tr { "Köşeye taşı" } else { "Move to corner" },
+        "folder" => if tr { "Karakter klasörümü aç" } else { "Open my characters folder" },
+        "autostart" => if tr { "Bilgisayarla birlikte başlat" } else { "Start with system" },
+        "quit" => if tr { "Çıkış" } else { "Quit" },
+        _ => "",
+    }
+}
+
+fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let ui = app.state::<AppState>().0.lock().unwrap().clone();
+    let l = |k| label(&ui.lang, k);
+    let home = app.path().home_dir().ok();
+    let claude_on = home.as_deref().is_some_and(integrations::claude_connected);
+    let codex_on = home.as_deref().is_some_and(integrations::codex_connected);
     let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
-    let next = MenuItem::with_id(app, "next", "Next character", true, None::<&str>)?;
-    let demo = MenuItem::with_id(app, "demo", "Play demo", true, None::<&str>)?;
-    let size = Submenu::with_items(
-        app,
-        "Size",
-        true,
-        &[
-            &MenuItem::with_id(app, "size-2", "Small", true, None::<&str>)?,
-            &MenuItem::with_id(app, "size-3", "Medium", true, None::<&str>)?,
-            &MenuItem::with_id(app, "size-4", "Large", true, None::<&str>)?,
-        ],
-    )?;
+
+    let char_items: Vec<CheckMenuItem<R>> = ui
+        .characters
+        .iter()
+        .map(|(id, name)| CheckMenuItem::with_id(app, format!("char:{id}"), name, true, *id == ui.current, None::<&str>))
+        .collect::<tauri::Result<_>>()?;
+    let char_refs: Vec<&dyn IsMenuItem<R>> = char_items.iter().map(|i| i as &dyn IsMenuItem<R>).collect();
+    let characters = Submenu::with_items(app, l("characters"), true, &char_refs)?;
+
+    let size_item = |n: u8, key| CheckMenuItem::with_id(app, format!("size-{n}"), l(key), true, ui.scale == n, None::<&str>);
+    let size = Submenu::with_items(app, l("size"), true, &[&size_item(2, "small")?, &size_item(3, "medium")?, &size_item(4, "large")?])?;
+
     let lang = Submenu::with_items(
         app,
-        "Language",
+        l("language"),
         true,
         &[
-            &MenuItem::with_id(app, "lang-en", "English", true, None::<&str>)?,
-            &MenuItem::with_id(app, "lang-tr", "Türkçe", true, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "lang-en", "English", true, ui.lang == "en", None::<&str>)?,
+            &CheckMenuItem::with_id(app, "lang-tr", "Türkçe", true, ui.lang == "tr", None::<&str>)?,
         ],
     )?;
-    let autostart = CheckMenuItem::with_id(app, "autostart", "Start with system", true, autostart_on, None::<&str>)?;
-    let folder = MenuItem::with_id(app, "folder", "Open my characters folder", true, None::<&str>)?;
-    let corner = MenuItem::with_id(app, "corner", "Move to corner", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(
+
+    let connect = Submenu::with_items(
+        app,
+        l("connect"),
+        true,
+        &[
+            &CheckMenuItem::with_id(app, "connect-claude", l("claude"), true, claude_on, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "connect-codex", l("codex"), true, codex_on, None::<&str>)?,
+        ],
+    )?;
+
+    Menu::with_items(
         app,
         &[
-            &next,
-            &demo,
+            &characters,
             &size,
             &lang,
+            &connect,
             &PredefinedMenuItem::separator(app)?,
-            &autostart,
-            &folder,
-            &corner,
+            &MenuItem::with_id(app, "demo", l("demo"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "corner", l("corner"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "folder", l("folder"), true, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "autostart", l("autostart"), true, autostart_on, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &quit,
+            &MenuItem::with_id(app, "quit", l("quit"), true, None::<&str>)?,
         ],
-    )?;
-    let autostart_item = autostart.clone();
+    )
+}
+
+fn say(app: &AppHandle, state: &str, message: String) {
+    let _ = app.emit(
+        "pet-event",
+        events::PetEvent { state: Some(state.into()), message: Some(message), duration: Some(6000), ..Default::default() },
+    );
+}
+
+fn handle_menu(app: &AppHandle, id: &str) {
+    let home = app.path().home_dir();
+    match id {
+        "quit" => app.exit(0),
+        "corner" => place_default(app.clone()),
+        "folder" => {
+            if let Some(dir) = user_characters_dir(app) {
+                let _ = app.opener().open_path(dir.to_string_lossy().to_string(), None::<&str>);
+            }
+        }
+        "autostart" => {
+            let al = app.autolaunch();
+            let _ = if al.is_enabled().unwrap_or(false) { al.disable() } else { al.enable() };
+        }
+        "connect-claude" => match home.map_err(|e| e.to_string()).and_then(|h| integrations::toggle_claude(&h)) {
+            Ok(true) => say(app, "happy", "@claudeOn".into()),
+            Ok(false) => say(app, "idle", "@claudeOff".into()),
+            Err(e) => say(app, "error", format!("@connectFailed|{e}")),
+        },
+        "connect-codex" => match home.map_err(|e| integrations::CodexError::Other(e.to_string())).and_then(|h| integrations::toggle_codex(&h)) {
+            Ok(true) => say(app, "happy", "@codexOn".into()),
+            Ok(false) => say(app, "idle", "@codexOff".into()),
+            Err(integrations::CodexError::OtherNotify) => say(app, "error", "@codexBusy".into()),
+            Err(integrations::CodexError::Other(e)) => say(app, "error", format!("@connectFailed|{e}")),
+        },
+        // Character, size, language and demo live in the UI.
+        other => {
+            let _ = app.emit("tray", other.to_string());
+        }
+    }
+    // Check marks (autostart, connections) may have changed.
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("deskmates"), build_menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+fn build_tray(app: &AppHandle<Wry>) -> tauri::Result<()> {
     TrayIconBuilder::with_id("deskmates")
         .icon(app.default_window_icon().cloned().expect("app icon"))
         .tooltip("Deskmates")
-        .menu(&menu)
-        .on_menu_event(move |app, event| match event.id.as_ref() {
-            "quit" => app.exit(0),
-            "corner" => place_default(app.clone()),
-            "folder" => {
-                if let Some(dir) = user_characters_dir(app) {
-                    let _ = app.opener().open_path(dir.to_string_lossy().to_string(), None::<&str>);
-                }
-            }
-            "autostart" => {
-                let al = app.autolaunch();
-                let on = al.is_enabled().unwrap_or(false);
-                let _ = if on { al.disable() } else { al.enable() };
-                let _ = autostart_item.set_checked(al.is_enabled().unwrap_or(!on));
-            }
-            other => {
-                let _ = app.emit("tray", other.to_string());
-            }
-        })
+        .menu(&build_menu(app)?)
         .build(app)?;
     Ok(())
 }
 
-/// Turn autostart on the very first time the app runs (can be switched off from the tray).
+/// Turn autostart on the very first time the app runs (can be switched off from the menu).
 fn first_run_autostart(app: &AppHandle) {
     let Ok(dir) = app.path().app_data_dir() else { return };
     let marker = dir.join(".autostart-initialized");
@@ -150,7 +252,35 @@ fn first_run_autostart(app: &AppHandle) {
     let _ = fs::write(marker, b"1");
 }
 
+/// `deskmates --hook <source>` (JSON on stdin) and `deskmates --codex <json>`:
+/// forward to the running pet and exit without opening a window. This is what
+/// the Claude Code hooks and the Codex `notify` setting call.
+fn cli_mode() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("--hook") => {
+            let source = args.get(2).cloned().unwrap_or_else(|| "claude-code".into());
+            let mut body = String::new();
+            let _ = std::io::stdin().take(256 * 1024).read_to_string(&mut body);
+            if !body.trim().is_empty() {
+                integrations::post_local(server::port(), &format!("/hook/{source}"), &body);
+            }
+            true
+        }
+        Some("--codex") => {
+            if let Some(json) = args.last().filter(|a| a.trim_start().starts_with('{')) {
+                integrations::post_local(server::port(), "/hook/codex", json);
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
 fn main() {
+    if cli_mode() {
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let _ = app.emit("pet-event", events::PetEvent {
@@ -163,7 +293,9 @@ fn main() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
-        .invoke_handler(tauri::generate_handler![list_user_characters, place_default, api_port])
+        .manage(AppState(Mutex::new(UiState::default())))
+        .invoke_handler(tauri::generate_handler![list_user_characters, place_default, api_port, sync_ui, show_menu])
+        .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
         .setup(|app| {
             let handle = app.handle().clone();
             first_run_autostart(&handle);

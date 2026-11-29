@@ -12,21 +12,22 @@ and projects are doing: thinking, working, waiting for you, done, or broken.
 - Speech bubbles; click a bubble to open its link
 - Works with **Claude Code**, **Codex**, **Mudget Studio**, and anything that can run `curl`
 - Eight built-in characters, and you can add your own sprite sheet
-- Starts with your system, lives in the tray, ~10 MB (Tauri)
+- One-click connection to Claude Code and Codex from the right-click menu
+- Starts with your system, lives in the tray, small download (Tauri)
 - English and Turkish
 
 ## Install
 
 Download the installer for your system from
 [Releases](../../releases) and run it. The pet appears in the bottom-right
-corner. Right-click the tray icon for options.
+corner. Right-click the pet for options.
 
 | Action | How |
 |---|---|
+| Menu (character, size, language, connections) | Right-click the pet, or the tray icon |
 | Move | Drag the pet |
 | Pet it | Click |
-| Next character | Double-click, or tray → Next character |
-| Size, language, autostart | Tray menu |
+| Next character | Double-click |
 
 ## Make it react
 
@@ -52,18 +53,23 @@ deskmate state working "Compiling…"
 npm test && deskmate state happy "Green!" || deskmate state error "Red!"
 ```
 
-### Claude Code
+### Claude Code and Codex: one click
 
-Merge [`integrations/claude-code/settings.json`](integrations/claude-code/settings.json)
-into `~/.claude/settings.json` (all projects) or `.claude/settings.json` (one project).
-The pet works while Claude works, waits when Claude needs permission, and
-celebrates when it's done.
+Right-click the pet → **Connections** → **Connected to Claude Code** and/or
+**Connected to Codex**. Deskmates edits the settings for you and keeps a copy
+of the original next to it (`*.deskmates-backup`); click again to disconnect.
 
-### Codex
+- **Claude Code** (`~/.claude/settings.json`): the pet works while Claude
+  works, waits when Claude needs permission and celebrates when it's done.
+  New sessions pick it up.
+- **Codex** (`~/.codex/config.toml`): the pet celebrates each finished turn and
+  shows the last message. Restart Codex after connecting. Codex allows only one
+  `notify` program; if you already have one, Deskmates leaves it alone.
 
-Add the `notify` line for your system from [`integrations/codex/config.toml`](integrations/codex/config.toml)
-to `~/.codex/config.toml`. The pet celebrates each finished turn and shows the
-last message.
+The hooks call the Deskmates program itself (`deskmates --hook claude-code`,
+`deskmates --codex`), so nothing else needs to be installed. Prefer to do it by
+hand? See [`integrations/claude-code`](integrations/claude-code/settings.json)
+and [`integrations/codex`](integrations/codex/config.toml).
 
 ### Mudget Studio and other tools
 
@@ -72,7 +78,7 @@ send an HTTP request or run a command can drive the pet.
 
 ## Your own character
 
-Drop a folder into your characters folder (tray → *Open my characters folder*):
+Drop a folder into your characters folder (right-click → *Open my characters folder*):
 
 ```
 my-pet/
