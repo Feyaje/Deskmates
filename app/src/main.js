@@ -823,6 +823,10 @@ async function main() {
     renderSessions();
     checkEveningSummary();
   }, 60 * 1000);
+  // The taskbar moves itself to the front when clicked; stay in front of it.
+  setInterval(() => {
+    if (onTaskbar && !dragging) invoke("stay_on_top").catch(() => {});
+  }, 1500);
 
   watchDragEnd();
   await listen("pet-event", (e) => handleEvent(e.payload));

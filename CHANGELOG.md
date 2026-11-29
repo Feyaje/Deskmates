@@ -16,6 +16,8 @@
   (test summary, first error); commands that merely exit non-zero stay quiet.
 - **Today's summary** in the evening and from the menu: tasks finished, agent
   working time, errors.
+- The legs hanging over the taskbar no longer disappear behind it after
+  the taskbar is clicked or shows a flyout.
 - An existing Claude Code connection is brought up to date on start (new hook
   events, new program path).
 

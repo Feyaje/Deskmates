@@ -136,6 +136,24 @@ pub fn exists(handle: u64) -> bool {
     unsafe { IsWindow(hwnd) != 0 && IsWindowVisible(hwnd) != 0 }
 }
 
+/// Puts a window back at the top of the "always on top" band without
+/// activating it. The taskbar is in that band too and moves itself up whenever
+/// it is clicked or shows a flyout, hiding the pet's legs that hang over it.
+#[cfg(windows)]
+pub fn raise_topmost(handle: u64) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+    };
+    let hwnd = handle as usize as windows_sys::Win32::Foundation::HWND;
+    // SAFETY: z-order change only; an invalid handle just makes the call fail.
+    unsafe {
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn raise_topmost(_handle: u64) {}
+
 #[cfg(not(windows))]
 pub fn is_foreground(_handle: u64) -> bool {
     false

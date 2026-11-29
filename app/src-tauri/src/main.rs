@@ -233,6 +233,20 @@ async fn focus_window(handle: u64) -> bool {
     window::exists(handle)
 }
 
+/// While the pet sits on the taskbar the UI calls this every few seconds so
+/// the taskbar never ends up in front of the hanging legs.
+#[tauri::command]
+fn stay_on_top(app: AppHandle) {
+    #[cfg(windows)]
+    if let Some(Ok(hwnd)) = app.get_webview_window("main").map(|w| w.hwnd()) {
+        window::raise_topmost(hwnd.0 as usize as u64);
+    }
+    #[cfg(not(windows))]
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_always_on_top(true);
+    }
+}
+
 #[tauri::command]
 fn api_port() -> u16 {
     server::port()
@@ -480,7 +494,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(AppState(Mutex::new(UiState::default())))
-        .invoke_handler(tauri::generate_handler![list_user_characters, place_default, api_port, sync_ui, show_menu, snap_to_taskbar, mouse_button_down, cursor_offset, fit_window, focus_window])
+        .invoke_handler(tauri::generate_handler![list_user_characters, place_default, api_port, sync_ui, show_menu, snap_to_taskbar, mouse_button_down, cursor_offset, fit_window, focus_window, stay_on_top])
         .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
         .setup(|app| {
             let handle = app.handle().clone();
