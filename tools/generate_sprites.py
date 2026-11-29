@@ -182,32 +182,19 @@ CHARACTERS = [
 
 
 # --------------------------------------------------------------- rendering
-def turn_body(img, facing):
-    """Slightly turned body: a bit narrower, the far side in shade, the near edge lit."""
-    if not facing:
-        return img
-    w = round(FRAME * 0.94)
-    s = img.resize((w, FRAME), Image.NEAREST)
-    out = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
-    out.alpha_composite(s, ((FRAME - w) // 2 + facing, 0))
-    px = out.load()
-    for y in range(FRAME):
-        xs = [x for x in range(FRAME) if px[x, y][3] > 200]
-        if len(xs) < 6:
-            continue
-        lo, hi = xs[0], xs[-1]
-        far = range(lo + 1, lo + 4) if facing > 0 else range(hi - 3, hi)
-        near = hi - 1 if facing > 0 else lo + 1
-        for x in far:
-            r, g, b, a = px[x, y]
-            px[x, y] = shade((r, g, b), 0.8) + (a,)
-        r, g, b, a = px[near, y]
-        px[near, y] = lighten((r, g, b), 0.25) + (a,)
-    return out
-
-
 def render_body(ch, **pose):
-    return turn_body(_render_body(ch, **pose), FACING)
+    return _render_body(ch, **pose)
+
+
+def run_bounds(px, x, y, k):
+    """Left and right end of the horizontal run of region k through (x, y)."""
+    lo = x
+    while lo > 0 and px[lo - 1, y] == k:
+        lo -= 1
+    hi = x
+    while hi < FRAME - 1 and px[hi + 1, y] == k:
+        hi += 1
+    return lo, hi
 
 
 def _render_body(ch, **pose):
@@ -226,6 +213,15 @@ def _render_body(ch, **pose):
             if not k:
                 continue
             base = ch["pal"][k]
+            if FACING:
+                lo, hi = run_bounds(px, x, y, k)
+                if hi - lo + 1 >= 7:
+                    far = (x - lo) if FACING > 0 else (hi - x)
+                    near = (hi - x) if FACING > 0 else (x - lo)
+                    if far <= 2:
+                        base = shade(base, 0.84 + 0.04 * far)
+                    elif near == 1:
+                        base = lighten(base, 0.15)
             c = base
             if r(x, y + 1) != k or r(x + 1, y) != k:
                 c = shade(base, 0.78)
@@ -585,23 +581,34 @@ def confetti(img, f):
                 put(img, x + 1, y, shade(c, 0.8))
 
 
-def thought_bubble(img, f):
-    """A thought cloud above the head; its dots appear one by one."""
-    ol, white = (60, 62, 76), (250, 250, 252)
-    for x, y in ((34, 15), (37, 11)):  # small trail circles
+def thought_bubble(img, f, ch):
+    """A thought cloud above the head in the character's colours (a pale tint of
+    its accent colour, its own outline); the dots appear one by one."""
+    ol = ch["outline"]
+    accent = tuple(int(ACCENTS[ch["id"]][i:i + 2], 16) for i in (1, 3, 5))
+    white = lighten(accent, 0.8)
+    dot = shade(accent, 0.8)
+    for x, y in ((32, 16), (35, 12)):  # small trail circles
         for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
             put(img, x + dx, y + dy, white)
         for dx, dy in ((-1, 0), (-1, 1), (2, 0), (2, 1), (0, -1), (1, -1), (0, 2), (1, 2)):
             put(img, x + dx, y + dy, ol)
-    for x in range(36, 47):
-        for y in range(1, 9):
-            corner = (x in (36, 46)) and (y in (1, 8))
-            if corner:
+    # cloud x 33..46, y 0..9, with rounded (cut) corners
+    x0, x1, y0, y1 = 33, 46, 0, 9
+    for x in range(x0, x1 + 1):
+        for y in range(y0, y1 + 1):
+            cx = x in (x0, x1)
+            cy = y in (y0, y1)
+            if cx and cy:
                 continue
-            edge = x in (36, 46) or y in (1, 8)
-            put(img, x, y, ol if edge else white)
+            put(img, x, y, ol if (cx or cy) else white)
+    for x, y in ((x0 + 1, y0 + 1), (x1 - 1, y0 + 1), (x0 + 1, y1 - 1), (x1 - 1, y1 - 1)):
+        put(img, x, y, ol)
+    # up to three round 2x2 dots, centred with room to the edges
     for i in range(f % 4):
-        put(img, 38 + i * 3, 5, ol); put(img, 39 + i * 3, 5, ol)
+        x = 36 + i * 3
+        for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            put(img, x + dx, 4 + dy, dot)
 
 
 def seated(ch, body, mood, f):
@@ -646,7 +653,7 @@ def extra_frame(ch, body, state, f):
         img.alpha_composite(layer(ch, body, (1, -1), "flat", (1, 0)), (0, dy))
         mx, my = ch["face"]["mouth"]
         hand(img, ch, mx - 5, my + 6 + dy)  # hand on the chin
-        thought_bubble(img, f)
+        thought_bubble(img, f, ch)
         if ch["id"] == "demli":
             steam(img, f)
         return img
