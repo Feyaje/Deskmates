@@ -4,6 +4,9 @@
 
 - The speech bubble sits right above the pet's head again. In 0.1.0 the
   extra room on top of the sprites pushed it up (64 px at the Large size).
+- Dragging is smooth again: the pull direction is read from the last moment of
+  movement instead of single 1-2 px steps, so the pose no longer flickers
+  between left, up and down while you drag.
 
 ## 0.1.0 — first release
 

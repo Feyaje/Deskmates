@@ -226,7 +226,6 @@ let onTaskbar = false;
 let lookDir = ""; // where the eyes follow the cursor: "", left, ur, ...
 let dragDir = ""; // which way the pet is being pulled: "", left, right, up, down
 let dragStillTimer = null;
-let lastMove = null;
 let workStartedAt = 0;
 let insistTimer = null;
 let lastWave = 0;
@@ -428,7 +427,7 @@ function scheduleSnap(ms) {
 async function checkTaskbar(afterDrag) {
   dragging = false;
   dragDir = "";
-  lastMove = null;
+  dragTrail = [];
   // Sit down when the pet is idle; otherwise stand on the taskbar.
   const sitting = mood === "idle";
   const res = await invoke("snap_to_taskbar", { sink: sinkPx(), sitting }).catch(() => null);
@@ -439,30 +438,52 @@ async function checkTaskbar(afterDrag) {
 }
 
 // While dragged, the window position tells which way the pet is pulled.
+// Windows sends move events a few ms and 1-2 px apart, so a single step is
+// noise (dragging left can report "1 px down"). The direction comes from the
+// movement over the last DRAG_WINDOW_MS, and only changes when the new
+// direction is clear and lasts DRAG_SETTLE_MS: no flicker between poses.
+const DRAG_WINDOW_MS = 120;
+const DRAG_SETTLE_MS = 100;
+const DRAG_MIN_PX = 6;
+let dragTrail = [];
+let pendingDir = "";
+let pendingSince = 0;
+
 function trackDrag(pos) {
   const now = performance.now();
-  if (lastMove && pos) {
-    const dt = Math.max(1, now - lastMove.t);
-    const vx = (pos.x - lastMove.x) / dt;
-    const vy = (pos.y - lastMove.y) / dt;
-    let next = dragDir;
-    if (Math.hypot(vx, vy) > 0.15) {
-      next = Math.abs(vx) >= Math.abs(vy) ? (vx < 0 ? "left" : "right") : vy < 0 ? "up" : "down";
+  if (pos) dragTrail.push({ x: pos.x, y: pos.y, t: now });
+  while (dragTrail.length > 2 && now - dragTrail[0].t > DRAG_WINDOW_MS) dragTrail.shift();
+  if (dragTrail.length >= 2) {
+    const first = dragTrail[0];
+    const last = dragTrail[dragTrail.length - 1];
+    const dx = last.x - first.x;
+    const dy = last.y - first.y;
+    let want = dragDir;
+    if (Math.hypot(dx, dy) >= DRAG_MIN_PX) {
+      if (Math.abs(dx) >= Math.abs(dy) * 1.5) want = dx < 0 ? "left" : "right";
+      else if (Math.abs(dy) >= Math.abs(dx) * 1.5) want = dy < 0 ? "up" : "down";
     }
-    if (next !== dragDir) {
-      dragDir = next;
+    if (want === dragDir) {
+      pendingDir = "";
+    } else if (want !== pendingDir) {
+      pendingDir = want;
+      pendingSince = now;
+    } else if (now - pendingSince >= DRAG_SETTLE_MS || !dragDir) {
+      dragDir = want;
+      pendingDir = "";
       render();
     }
   }
-  lastMove = pos ? { x: pos.x, y: pos.y, t: now } : null;
   // Held still: hang there again.
   clearTimeout(dragStillTimer);
   dragStillTimer = setTimeout(() => {
+    dragTrail = [];
+    pendingDir = "";
     if (dragDir) {
       dragDir = "";
       render();
     }
-  }, 180);
+  }, 300);
 }
 
 function watchDragEnd() {
