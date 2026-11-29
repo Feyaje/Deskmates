@@ -3,7 +3,8 @@
 Draws every built-in character procedurally as pixel art and writes, per
 character, `app/src/characters/<id>/sheet.png` + `character.json`.
 
-Sheet layout: one row per state (STATES order), FRAMES columns, FRAME px cells.
+Sheet layout: one row per state (STATES order), up to MAX_FRAMES columns,
+FRAME px cells. Each state has its own frame count and speed (FRAMES, FPS).
 Run:  python tools/generate_sprites.py
 """
 import json
@@ -12,9 +13,25 @@ import os
 from PIL import Image, ImageDraw
 
 FRAME = 48
-FRAMES = 4
-STATES = ["idle", "working", "happy", "waiting", "error", "sleep"]
-FPS = {"idle": 3, "working": 8, "happy": 8, "waiting": 3, "error": 8, "sleep": 2}
+# The first six are the core states every character must have; the rest are
+# extra animations the app falls back from when a character lacks them
+# (see FALLBACK in app/src/pet.js).
+STATES = [
+    "idle", "working", "happy", "waiting", "error", "sleep",
+    "reading", "terminal", "celebrate", "wave", "dragged", "sit",
+    "look_left", "look_right", "look_up", "yawn", "wake", "insist",
+]
+FRAMES = {"celebrate": 6}
+FPS = {
+    "idle": 3, "working": 8, "happy": 8, "waiting": 3, "error": 8, "sleep": 2,
+    "reading": 3, "terminal": 6, "celebrate": 10, "wave": 6, "dragged": 6, "sit": 3,
+    "look_left": 2, "look_right": 2, "look_up": 2, "yawn": 3, "wake": 4, "insist": 8,
+}
+MAX_FRAMES = max([4] + list(FRAMES.values()))
+
+
+def frames_of(state):
+    return FRAMES.get(state, 4)
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "app", "src", "characters")
 
@@ -207,6 +224,10 @@ def draw_eye(img, x, y, kind, face):
     if kind == "closed":
         for dx in (-1, 0, 1):
             put(img, x + dx, y + 1, c)
+    elif kind == "half":
+        for dx in (-1, 0):
+            put(img, x + dx, y, c)
+            put(img, x + dx, y + 1, c)
     elif kind == "happy":
         put(img, x - 1, y + 1, c); put(img, x, y, c); put(img, x + 1, y + 1, c)
     elif kind == "x":
@@ -219,7 +240,7 @@ def draw_eye(img, x, y, kind, face):
         w = 2
         h = 2 if sq else 3
         oy = {"up": -1, "down": 1}.get(kind, 0)
-        ox = 1 if kind == "side" else 0
+        ox = {"side": 1, "left": -1}.get(kind, 0)
         for dx in range(w):
             for dy in range(h):
                 put(img, x - 1 + dx + ox, y - 1 + dy + oy, c)
@@ -246,6 +267,15 @@ def draw_mouth(img, x, y, kind, face):
             put(img, x + dx, y + (i % 2), c)
     elif kind == "o":
         put(img, x, y, c); put(img, x, y + 1, c)
+    elif kind == "yawn":
+        inner = (120, 40, 50) if not face.get("screen") else c
+        for dx in (-1, 0, 1):
+            put(img, x + dx, y - 1, c)
+            put(img, x + dx, y + 2, c)
+        for dy in (0, 1):
+            put(img, x - 2, y + dy, c); put(img, x + 2, y + dy, c)
+            for dx in (-1, 0, 1):
+                put(img, x + dx, y + dy, inner)
     else:
         put(img, x - 1, y, c); put(img, x, y, c)
 
@@ -265,6 +295,7 @@ def draw_face(img, ch, eyes, mouth, dx, dy):
 
 GLYPHS = {
     "z": ["111", "001", "010", "100", "111"],
+    ">": ["100", "010", "001", "010", "100"],
     "!": ["1", "1", "1", "0", "1"],
     "?": ["111", "001", "011", "000", "010"],
 }
@@ -353,7 +384,203 @@ def steam(img, f):
                 put(img, x, y, (210, 214, 222, 200))
 
 
+# --------------------------------------------------------------- extra animations
+CONFETTI = [(255, 92, 92), (255, 200, 60), (90, 200, 255), (120, 220, 120), (220, 120, 255), (255, 150, 200)]
+
+
+def hand(img, ch, x, y):
+    """A cartoon glove (4x4 white with outline and a thumb), centred near (x, y).
+    The characters have no arms, so floating gloves read best at this size."""
+    ol = ch["outline"]
+    glove, shadow = (250, 250, 246), (206, 208, 214)
+    for dx in range(-2, 2):
+        for dy in range(-2, 2):
+            put(img, x + dx, y + dy, glove)
+    for dx in range(-2, 2):
+        put(img, x + dx, y - 3, ol); put(img, x + dx, y + 2, ol)
+    for dy in range(-2, 2):
+        put(img, x - 3, y + dy, ol); put(img, x + 2, y + dy, ol)
+    for dx in range(-2, 2):
+        put(img, x + dx, y + 1, shadow)
+    put(img, x + 2, y - 1, glove); put(img, x + 3, y - 1, ol); put(img, x + 2, y - 2, ol); put(img, x + 2, y, ol)
+
+
+def layer(ch, body, eyes, mouth):
+    """Body with its face, as one image (so it can be moved, squashed or rotated)."""
+    out = body.copy()
+    draw_face(out, ch, eyes, mouth, 0, 0)
+    return out
+
+
+def squash(img, sx, sy):
+    """Scales a layer around its bottom centre (nearest neighbour), cropped to the frame."""
+    w, h = max(1, round(FRAME * sx)), max(1, round(FRAME * sy))
+    s = img.resize((w, h), Image.NEAREST)
+    out = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
+    left = (FRAME - w) // 2
+    top = FRAME - h
+    out.alpha_composite(s.crop((max(0, -left), max(0, -top), max(0, -left) + min(w, FRAME), max(0, -top) + min(h, FRAME))),
+                        (max(0, left), max(0, top)))
+    return out
+
+
+def book(img, f):
+    """Open book held in front of the body; a page turns on frame 2."""
+    cover, page, line = (150, 62, 52), (246, 240, 222), (170, 160, 140)
+    ol = (60, 30, 26)
+    for x in range(14, 35):
+        put(img, x, 33, ol); put(img, x, 42, ol)
+    for y in range(33, 43):
+        put(img, 14, y, ol); put(img, 34, y, ol)
+    for x in range(15, 34):
+        for y in range(34, 42):
+            put(img, x, y, page)
+    for y in range(34, 42):
+        put(img, 24, y, cover)
+    for x in range(15, 34):
+        put(img, x, 41, cover)
+    for ly in (35, 37, 39):
+        for x in range(16, 23):
+            if (x + ly) % 5:
+                put(img, x, ly, line)
+        for x in range(26, 33):
+            if (x + ly + f) % 4:
+                put(img, x, ly, line)
+    if f == 2:  # a page lifting
+        for x, y in ((25, 34), (26, 33), (27, 32), (28, 32), (29, 33)):
+            put(img, x, y, page)
+            put(img, x, y - 1, ol)
+
+
+def terminal(img, f):
+    """Small monitor on the right with scrolling output and a blinking cursor."""
+    ol, case, screen = (30, 34, 44), (170, 176, 190), (18, 26, 34)
+    green = (100, 240, 150)
+    for x in range(31, 47):
+        for y in range(23, 38):
+            put(img, x, y, ol if x in (31, 46) or y in (23, 37) else case)
+    for x in range(33, 45):
+        for y in range(25, 36):
+            put(img, x, y, screen)
+    for x in range(36, 42):
+        put(img, x, 38, ol); put(img, x, 39, case)
+    for x in range(33, 45):
+        put(img, x, 40, ol); put(img, x, 41, case); put(img, x, 42, shade(case, 0.8))
+    for i, ly in enumerate((26, 28, 30)):
+        n = (3, 6, 4, 7)[(f + i) % 4]
+        for x in range(34, 34 + n):
+            put(img, x, ly, (70, 140, 110))
+    put(img, 34, 33, green); put(img, 35, 34, green); put(img, 34, 35, green)
+    if f % 2 == 0:
+        for x in (37, 38, 39):
+            put(img, x, 35, green)
+
+
+def confetti(img, f):
+    for i in range(14):
+        x = (i * 37 + 5) % 46 + 1
+        y = ((i * 13) % 20) + f * 4 - 6
+        if 0 <= y < 40:
+            c = CONFETTI[i % len(CONFETTI)]
+            put(img, x, y, c)
+            if (i + f) % 2:
+                put(img, x + 1, y, shade(c, 0.8))
+
+
+def extra_frame(ch, body, state, f):
+    """The extra animations. Returns None for the core states."""
+    img = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
+    steam_ok = False
+    if state == "reading":
+        dy = (0, 0, 1, 0)[f]
+        ground_shadow(img, 0)
+        img.alpha_composite(layer(ch, body, "down", "flat"), (0, dy))
+        book(img, f)
+        hand(img, ch, 13, 37 + dy); hand(img, ch, 35, 37 + dy)
+        steam_ok = True
+    elif state == "terminal":
+        dy = (0, 1, 0, 1)[f]
+        ground_shadow(img, 0, cx=26, w=19)
+        img.alpha_composite(layer(ch, body, "side", "flat"), (-6, dy))
+        terminal(img, f)
+        steam_ok = True
+    elif state == "celebrate":
+        dy = (0, -4, -8, -9, -6, -2)[f]
+        ground_shadow(img, -dy)
+        pet = layer(ch, body, "happy", "open")
+        if f in (0, 5):
+            pet = squash(pet, 1.08, 0.9)
+        img.alpha_composite(pet, (0, dy))
+        hand(img, ch, 8, 16 + dy + (f % 2)); hand(img, ch, 40, 16 + dy + ((f + 1) % 2))
+        confetti(img, f)
+        for i, (sx, sy) in enumerate(((4, 6), (43, 4), (2, 22), (45, 18))):
+            star(img, sx, sy, (f + i) % 2)
+    elif state == "wave":
+        dy = (0, 0, 1, 0)[f]
+        ground_shadow(img, 0)
+        img.alpha_composite(layer(ch, body, "happy", "smile"), (0, dy))
+        hx, hy = ((40, 18), (42, 16), (40, 18), (38, 16))[f]
+        hand(img, ch, hx, hy + dy)
+        if f in (1, 3):
+            put(img, hx + 3, hy - 3, (255, 240, 200)); put(img, hx - 3, hy - 3, (255, 240, 200))
+        steam_ok = True
+    elif state == "dragged":
+        angle = (7, 2, -7, -2)[f]
+        lifted = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
+        lifted.alpha_composite(layer(ch, body, "open", "o"), (0, -2))
+        img.alpha_composite(lifted.rotate(angle, resample=Image.NEAREST, center=(24, 6)))
+    elif state == "sit":
+        swing = (0, 2, 0, -2)[f]
+        pet = squash(layer(ch, body, "happy" if f == 3 else "open", "smile"), 1.06, 0.88)
+        img.alpha_composite(pet, (0, -3))
+        ol, leg = ch["outline"], shade(ch["pal"][1], 0.7)
+        for lx, sw in ((18, swing), (28, -swing)):  # legs dangling over the taskbar edge
+            for y in range(42, 47):
+                x = lx + (sw * (y - 42)) // 4
+                put(img, x - 1, y, ol); put(img, x, y, leg); put(img, x + 1, y, leg); put(img, x + 2, y, ol)
+            x = lx + sw
+            for dx in range(-1, 3):
+                put(img, x + dx, 47, ol)
+        steam_ok = True
+    elif state in ("look_left", "look_right", "look_up"):
+        kind = {"look_left": "left", "look_right": "side", "look_up": "up"}[state]
+        dx = {"look_left": -1, "look_right": 1, "look_up": 0}[state]
+        dy = (0, 0, 1, 1)[f] - (1 if state == "look_up" else 0)
+        ground_shadow(img, 0)
+        img.alpha_composite(layer(ch, body, "closed" if f == 3 else kind, "smile"), (dx, dy))
+        steam_ok = True
+    elif state == "yawn":
+        stretch = (1.0, 1.06, 1.08, 0.96)[f]
+        ground_shadow(img, 0)
+        mouth = ("o", "yawn", "yawn", "flat")[f]
+        img.alpha_composite(squash(layer(ch, body, "closed", mouth), 1 / stretch ** 0.5, stretch))
+        if f in (1, 2):
+            hand(img, ch, 9, 14 - f); hand(img, ch, 39, 14 - f)
+    elif state == "wake":
+        eyes = ("closed", "closed", "half", "open")[f]
+        ground_shadow(img, 0)
+        img.alpha_composite(layer(ch, body, eyes, "o" if f < 3 else "smile"))
+        (lx, ly), _ = ch["face"]["eyes"]
+        if f < 3:
+            hand(img, ch, lx - 1 + (f % 2) * 2, ly + 2)
+        else:
+            star(img, 40, 10, 1)
+    elif state == "insist":
+        dy = (0, -4, 0, -4)[f]
+        ground_shadow(img, -dy)
+        img.alpha_composite(layer(ch, body, "up", "open"), (0, dy))
+        hand(img, ch, 7, 14 + dy + (f % 2) * 2); hand(img, ch, 41, 14 + dy + ((f + 1) % 2) * 2)
+        glyph(img, "!" if f % 2 else "?", 40 if f % 2 else 4, 2, (255, 120, 90) if f % 2 else (120, 200, 255))
+    else:
+        return None
+    if steam_ok and ch["id"] == "demli":
+        steam(img, f)
+    return img
+
 def frame(ch, body, state, f):
+    extra = extra_frame(ch, body, state, f)
+    if extra is not None:
+        return extra
     img = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
     dx = dy = 0
     eyes, mouth = "open", "smile"
@@ -417,9 +644,9 @@ def main():
     index = []
     for ch in CHARACTERS:
         body = render_body(ch)
-        sheet = Image.new("RGBA", (FRAME * FRAMES, FRAME * len(STATES)), (0, 0, 0, 0))
+        sheet = Image.new("RGBA", (FRAME * MAX_FRAMES, FRAME * len(STATES)), (0, 0, 0, 0))
         for si, st in enumerate(STATES):
-            for f in range(FRAMES):
+            for f in range(frames_of(st)):
                 sheet.alpha_composite(frame(ch, body, st, f), (f * FRAME, si * FRAME))
         d = os.path.join(OUT, ch["id"])
         os.makedirs(d, exist_ok=True)
@@ -434,10 +661,11 @@ def main():
             "sheet": "sheet.png",
             "frameWidth": FRAME,
             "frameHeight": FRAME,
-            "states": {st: {"row": i, "frames": FRAMES, "fps": FPS[st]} for i, st in enumerate(STATES)},
+            "states": {st: {"row": i, "frames": frames_of(st), "fps": FPS[st]} for i, st in enumerate(STATES)},
         }
-        with open(os.path.join(d, "character.json"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(d, "character.json"), "w", encoding="utf-8", newline="\n") as fh:
             json.dump(manifest, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
         index.append(ch["id"])
     with open(os.path.join(OUT, "index.json"), "w", encoding="utf-8") as fh:
         json.dump(index, fh, indent=2)

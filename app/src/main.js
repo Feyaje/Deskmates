@@ -38,7 +38,10 @@ let sleepTimer = null;
 let bubbleUrl = null;
 let theme = store.get("theme", "auto");
 
-const BADGES = { idle: "•", working: "…", happy: "✓", waiting: "?", error: "!", sleep: "z" };
+const BADGES = {
+  idle: "•", working: "…", happy: "✓", waiting: "?", error: "!", sleep: "z",
+  reading: "≡", terminal: ">", celebrate: "★", wave: "~", insist: "?", yawn: "z", wake: "!",
+};
 const DEFAULT_ACCENT = "#7c6cf0";
 
 function applyTheme() {
@@ -138,7 +141,8 @@ function selectCharacter(index, greet = true) {
   pet.setCharacter(c);
   applyAccent(c);
   syncMenu();
-  if (greet) handleEvent({ state: "happy", message: window.t(lang, "@hello", displayName(c)), duration: 2500 });
+  if (!miniEl.classList.contains("hidden")) mini.setCharacter(c);
+  if (greet) handleEvent({ state: "wave", message: window.t(lang, "@hello", displayName(c)), duration: 2500 });
 }
 
 // The native menus (right-click and tray) are built in Rust from this state.
@@ -171,43 +175,174 @@ function showBubble(message, source, url, ms, state) {
   bubbleTimer = setTimeout(() => bubble.classList.add("hidden"), ms);
 }
 
-function armSleep() {
-  clearTimeout(sleepTimer);
-  sleepTimer = setTimeout(() => pet.setState("sleep"), IDLE_TO_SLEEP_MS);
+// ---------------------------------------------------------------- moods
+// `mood` is what the agent/event asked for; what is drawn also depends on the
+// window: being dragged, sitting on the taskbar, or eyes following the cursor.
+const WORK_STATES = new Set(["working", "reading", "terminal"]);
+const INSIST_AFTER_MS = 60 * 1000;
+const LONG_WORK_MS = 3 * 60 * 1000;
+let mood = "idle";
+let dragging = false;
+let onTaskbar = false;
+let look = "idle";
+let workStartedAt = 0;
+let insistTimer = null;
+let lastWave = 0;
+
+function displayState() {
+  if (dragging) return "dragged";
+  if (mood !== "idle") return mood;
+  if (onTaskbar) return "sit";
+  return look;
 }
 
-function setState(state, duration) {
+function render() {
+  pet.setState(displayState());
+}
+
+function armSleep() {
+  clearTimeout(sleepTimer);
+  sleepTimer = setTimeout(async () => {
+    if (mood !== "idle") return;
+    setMood("yawn", 0);
+    await new Promise((r) => setTimeout(r, 2700));
+    if (mood === "yawn") setMood("sleep", 0);
+  }, IDLE_TO_SLEEP_MS);
+}
+
+function setMood(state, duration) {
   clearTimeout(revertTimer);
-  pet.setState(state);
-  armSleep();
+  clearTimeout(insistTimer);
+  // Remember when a stretch of work began (kept while it waits for you).
+  if (WORK_STATES.has(state) && !workStartedAt) workStartedAt = Date.now();
+  if (!WORK_STATES.has(state) && !["waiting", "insist", "happy", "celebrate"].includes(state)) workStartedAt = 0;
+  mood = state;
+  render();
+  if (state !== "sleep" && state !== "yawn") armSleep();
   let back = duration;
-  if (!back && state === "working") back = WORKING_TIMEOUT_MS;
-  if (!back && state === "waiting") back = WAITING_TIMEOUT_MS;
-  if (!back && (state === "happy" || state === "error")) back = 5000;
-  if (back && state !== "idle" && state !== "sleep") {
-    revertTimer = setTimeout(() => pet.setState("idle"), back);
+  if (!back && WORK_STATES.has(state)) back = WORKING_TIMEOUT_MS;
+  if (!back && (state === "waiting" || state === "insist")) back = WAITING_TIMEOUT_MS;
+  if (!back && ["happy", "error", "celebrate"].includes(state)) back = 5000;
+  if (!back && (state === "wave" || state === "wake")) back = 2000;
+  if (back && state !== "idle" && state !== "sleep" && state !== "yawn") {
+    revertTimer = setTimeout(() => setMood("idle", 0), back);
+  }
+  if (state === "waiting") {
+    insistTimer = setTimeout(() => {
+      if (mood !== "waiting") return;
+      setMood("insist", WAITING_TIMEOUT_MS - INSIST_AFTER_MS);
+      showBubble("@stillWaiting", null, null, 15000, "insist");
+    }, INSIST_AFTER_MS);
   }
 }
 
 function handleEvent(ev) {
   if (!ev) return;
-  if (ev.state) setState(ev.state, ev.duration);
+  let state = ev.state;
+  // A long stretch of work that ends well deserves the big celebration.
+  if (state === "happy" && ev.source && workStartedAt && Date.now() - workStartedAt >= LONG_WORK_MS) state = "celebrate";
+  if (state === "happy" || state === "celebrate") workStartedAt = 0;
+  if (ev.message?.startsWith("@tool:Task") || ev.message?.startsWith("@tool:Agent")) showMini();
+  if (ev.source === "claude-code" && (ev.message === "@subagentDone" || ev.message === "@done")) miniDone();
+  if (state) setMood(state, ev.duration);
   if (ev.message) {
-    const ms = ev.state === "waiting" ? Math.max(ev.duration || 0, 15000) : ev.duration || BUBBLE_MS;
-    showBubble(ev.message, ev.source, ev.url, ms, ev.state);
+    const ms = state === "waiting" ? Math.max(ev.duration || 0, 15000) : ev.duration || BUBBLE_MS;
+    showBubble(ev.message, ev.source, ev.url, ms, state);
   }
 }
 
 async function playDemo() {
-  const steps = ["happy", "working", "waiting", "error", "sleep", "happy"];
+  const steps = ["wave", "reading", "terminal", "working", "waiting", "insist", "error", "celebrate", "yawn", "sleep", "wake"];
   const words = window.DeskmatesI18n[lang].demo;
   for (let i = 0; i < steps.length; i++) {
+    if (steps[i] === "working") showMini();
+    if (steps[i] === "waiting") miniDone();
     handleEvent({ state: steps[i], message: words[i], duration: 2200 });
     await new Promise((r) => setTimeout(r, 2200));
   }
+  setMood("idle", 0);
 }
 
-// --- pointer: click = pet / open link, drag = move window
+// ---------------------------------------------------------------- eyes follow the cursor
+async function followCursor() {
+  if (mood === "idle" && !dragging && !onTaskbar && !document.hidden) {
+    const off = await invoke("cursor_offset").catch(() => null);
+    let next = "idle";
+    if (off) {
+      const [dx, dy] = off;
+      if (dy < -150 && Math.abs(dx) < 120) next = "look_up";
+      else if (dx < -90) next = "look_left";
+      else if (dx > 90) next = "look_right";
+    }
+    if (next !== look) {
+      look = next;
+      render();
+    }
+  }
+  setTimeout(followCursor, 400);
+}
+
+// ---------------------------------------------------------------- mini helper (subagents)
+const miniEl = document.getElementById("mini");
+const mini = new SpritePet(miniEl);
+let miniTimer = null;
+
+function miniScale() {
+  return Math.max(1, Math.floor(pet.scale / 2));
+}
+
+function showMini() {
+  if (!pet.character) return;
+  clearTimeout(miniTimer);
+  mini.setScale(miniScale());
+  mini.setCharacter(pet.character);
+  mini.setState("working");
+  miniEl.classList.remove("hidden", "poof");
+  miniTimer = setTimeout(miniDone, 5 * 60 * 1000);
+}
+
+function miniDone() {
+  if (miniEl.classList.contains("hidden")) return;
+  clearTimeout(miniTimer);
+  mini.setState("happy");
+  miniTimer = setTimeout(() => {
+    miniEl.classList.add("poof");
+    miniTimer = setTimeout(() => miniEl.classList.add("hidden"), 400);
+  }, 1200);
+}
+
+// ---------------------------------------------------------------- hearts when petted
+const heartsEl = document.getElementById("hearts");
+const HEART =
+  '<svg viewBox="0 0 7 6" width="21" height="18" shape-rendering="crispEdges">' +
+  '<path fill="currentColor" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/>' +
+  '<path fill="#fff" opacity=".7" d="M1 1h1v1H1z"/></svg>';
+let petCombo = 0;
+let lastPet = 0;
+
+function hearts(n) {
+  for (let i = 0; i < n; i++) {
+    const h = document.createElement("span");
+    h.className = "heart";
+    h.innerHTML = HEART;
+    h.style.left = 50 + (Math.random() - 0.5) * 60 + "%";
+    h.style.animationDelay = i * 90 + "ms";
+    heartsEl.append(h);
+    setTimeout(() => h.remove(), 1400 + i * 90);
+  }
+}
+
+function petThePet() {
+  const now = Date.now();
+  petCombo = now - lastPet < 1200 ? petCombo + 1 : 0;
+  lastPet = now;
+  hearts(Math.min(1 + petCombo, 6));
+  if (petCombo === 0) handleEvent({ state: "happy", message: "@pet", duration: 1500 });
+  else if (petCombo === 5) handleEvent({ state: "celebrate", message: "@love", duration: 2500 });
+  else setMood("happy", 1500);
+}
+
+// ---------------------------------------------------------------- pointer: click = pet / open link, drag = move window
 let down = null;
 let userDragging = false;
 let snapTimer = null;
@@ -221,8 +356,16 @@ function scheduleSnap(ms) {
     if (!userDragging) return;
     if (await invoke("mouse_button_down")) return scheduleSnap(80);
     userDragging = false;
-    if (await invoke("snap_to_taskbar")) land();
+    await checkTaskbar(true);
   }, ms);
+}
+
+async function checkTaskbar(afterDrag) {
+  const res = await invoke("snap_to_taskbar").catch(() => null);
+  dragging = false;
+  onTaskbar = !!res?.on_taskbar;
+  if (res?.moved && afterDrag) land();
+  render();
 }
 
 function watchDragEnd() {
@@ -245,16 +388,25 @@ window.addEventListener("mousemove", (e) => {
   if (Math.abs(e.screenX - down.x) + Math.abs(e.screenY - down.y) > 4) {
     down.dragging = true;
     userDragging = true;
+    dragging = true;
+    onTaskbar = false;
+    render();
     tauri?.window?.getCurrentWindow().startDragging();
+    scheduleSnap(600);
   }
 });
 window.addEventListener("mouseup", () => {
   if (down && !down.dragging) {
-    if (pet.state === "sleep") handleEvent({ state: "happy", message: "@wake", duration: 1800 });
+    if (mood === "sleep" || mood === "yawn") handleEvent({ state: "wake", message: "@wake", duration: 1400 });
     else if (bubbleUrl && !bubble.classList.contains("hidden")) openLink();
-    else handleEvent({ state: "happy", message: "@pet", duration: 1500 });
+    else petThePet();
   }
   down = null;
+});
+petEl.addEventListener("mouseenter", () => {
+  if (mood !== "idle" || dragging || Date.now() - lastWave < 30000) return;
+  lastWave = Date.now();
+  setMood("wave", 1600);
 });
 petEl.addEventListener("dblclick", () => selectCharacter(currentIndex() + 1));
 // Replace the browser's own right-click menu (Back, Reload, Print…) with ours.
@@ -287,14 +439,16 @@ async function main() {
   const saved = store.get("character", "kivilcim");
   const idx = Math.max(0, characters.findIndex((c) => c.manifest.id === saved));
   selectCharacter(idx, false);
-  setState("idle");
+  setMood("idle", 0);
 
   if (!store.get("placed", false)) {
     await invoke("place_default");
     store.set("placed", true);
     const hello = window.t(lang, "@hello", displayName(characters[idx]));
-    handleEvent({ state: "happy", message: `${hello} ${window.t(lang, "@hint")}`, duration: 12000 });
+    handleEvent({ state: "wave", message: `${hello} ${window.t(lang, "@hint")}`, duration: 12000 });
   }
+  await checkTaskbar(false);
+  followCursor();
 
   watchDragEnd();
   await listen("pet-event", (e) => handleEvent(e.payload));
@@ -309,6 +463,7 @@ async function main() {
       const s = Number(id.slice(5));
       store.set("scale", s);
       pet.setScale(s);
+      mini.setScale(miniScale());
       syncMenu();
     } else if (id.startsWith("theme-")) {
       theme = id.slice(6);

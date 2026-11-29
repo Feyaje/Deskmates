@@ -106,19 +106,46 @@ fn snap_target_y(win_y: i32, win_h: u32, work_bottom: i32, scale: f64) -> Option
     (dist <= SNAP_DISTANCE * scale).then_some(target)
 }
 
-/// Called after a drag ends: sits the pet on the taskbar when it was dropped
-/// close to it. Returns true when the pet moved onto the taskbar.
+#[derive(Serialize)]
+struct SnapResult {
+    /// The pet sits on the taskbar now.
+    on_taskbar: bool,
+    /// It was moved there by this call (play the landing animation).
+    moved: bool,
+}
+
+/// Called after a drag ends (and once at start): sits the pet on the taskbar
+/// when it was dropped close to it.
 #[tauri::command]
-fn snap_to_taskbar(app: AppHandle) -> bool {
-    let Some(win) = app.get_webview_window("main") else { return false };
-    let (Ok(pos), Ok(size), Ok(scale)) = (win.outer_position(), win.outer_size(), win.scale_factor()) else { return false };
-    let Ok(Some(monitor)) = win.current_monitor() else { return false };
+fn snap_to_taskbar(app: AppHandle) -> SnapResult {
+    let none = SnapResult { on_taskbar: false, moved: false };
+    let Some(win) = app.get_webview_window("main") else { return none };
+    let (Ok(pos), Ok(size), Ok(scale)) = (win.outer_position(), win.outer_size(), win.scale_factor()) else { return none };
+    let Ok(Some(monitor)) = win.current_monitor() else { return none };
     let area = monitor.work_area();
     let work_bottom = area.position.y + area.size.height as i32;
     match snap_target_y(pos.y, size.height, work_bottom, scale) {
-        Some(y) if y != pos.y => win.set_position(PhysicalPosition::new(pos.x, y)).is_ok(),
-        _ => false,
+        Some(y) if y != pos.y => {
+            let moved = win.set_position(PhysicalPosition::new(pos.x, y)).is_ok();
+            SnapResult { on_taskbar: moved, moved }
+        }
+        Some(_) => SnapResult { on_taskbar: true, moved: false },
+        None => none,
     }
+}
+
+/// Mouse cursor relative to the pet window's centre, in logical pixels
+/// (for the eyes that follow it). `None` when it cannot be read.
+#[tauri::command]
+fn cursor_offset(app: AppHandle) -> Option<(f64, f64)> {
+    let win = app.get_webview_window("main")?;
+    let cursor = app.cursor_position().ok()?;
+    let pos = win.outer_position().ok()?;
+    let size = win.outer_size().ok()?;
+    let scale = win.scale_factor().ok()?;
+    let cx = pos.x as f64 + size.width as f64 / 2.0;
+    let cy = pos.y as f64 + size.height as f64 * 0.75;
+    Some(((cursor.x - cx) / scale, (cursor.y - cy) / scale))
 }
 
 /// Whether the left mouse button is held anywhere on screen. The pet window
@@ -355,7 +382,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(AppState(Mutex::new(UiState::default())))
-        .invoke_handler(tauri::generate_handler![list_user_characters, place_default, api_port, sync_ui, show_menu, snap_to_taskbar, mouse_button_down])
+        .invoke_handler(tauri::generate_handler![list_user_characters, place_default, api_port, sync_ui, show_menu, snap_to_taskbar, mouse_button_down, cursor_offset])
         .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
         .setup(|app| {
             let handle = app.handle().clone();

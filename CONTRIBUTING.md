@@ -35,7 +35,12 @@ my-pet/
 - Transparent PNG, frames left to right, one row per state.
 - Any frame size works; 32–64 px pixel art looks best (it is scaled up with
   nearest-neighbour).
-- A missing state falls back to `idle`.
+- The six states above are the core set. Built-in characters also have
+  `reading`, `terminal`, `celebrate`, `wave`, `dragged`, `sit`, `look_left`,
+  `look_right`, `look_up`, `yawn`, `wake` and `insist` (6 frames for
+  `celebrate`, 4 for the rest). A character without them falls back to the
+  closest core state (see `FALLBACK` in `app/src/pet.js`); anything else
+  missing falls back to `idle`.
 - `accent` (optional) colours the speech bubble's frame and badge. Without it,
   the most common bright colour of the idle frame is used.
 

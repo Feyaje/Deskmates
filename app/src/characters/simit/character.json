@@ -38,6 +38,66 @@
       "row": 5,
       "frames": 4,
       "fps": 2
+    },
+    "reading": {
+      "row": 6,
+      "frames": 4,
+      "fps": 3
+    },
+    "terminal": {
+      "row": 7,
+      "frames": 4,
+      "fps": 6
+    },
+    "celebrate": {
+      "row": 8,
+      "frames": 6,
+      "fps": 10
+    },
+    "wave": {
+      "row": 9,
+      "frames": 4,
+      "fps": 6
+    },
+    "dragged": {
+      "row": 10,
+      "frames": 4,
+      "fps": 6
+    },
+    "sit": {
+      "row": 11,
+      "frames": 4,
+      "fps": 3
+    },
+    "look_left": {
+      "row": 12,
+      "frames": 4,
+      "fps": 2
+    },
+    "look_right": {
+      "row": 13,
+      "frames": 4,
+      "fps": 2
+    },
+    "look_up": {
+      "row": 14,
+      "frames": 4,
+      "fps": 2
+    },
+    "yawn": {
+      "row": 15,
+      "frames": 4,
+      "fps": 3
+    },
+    "wake": {
+      "row": 16,
+      "frames": 4,
+      "fps": 4
+    },
+    "insist": {
+      "row": 17,
+      "frames": 4,
+      "fps": 8
     }
   }
 }

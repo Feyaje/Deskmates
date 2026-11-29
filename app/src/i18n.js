@@ -27,7 +27,10 @@ window.DeskmatesI18n = {
     codexOff: "Disconnected from Codex.",
     codexBusy: "Codex already has a notify program. Remove it from ~/.codex/config.toml first.",
     connectFailed: "Could not change the settings:",
-    demo: ["Watch this!", "Working hard…", "Waiting for you…", "Oops!", "Zzz…", "Ta-da!"],
+    stillWaiting: "Still waiting for you!",
+    love: "I love you too!",
+    demo: ["Hi there!", "Reading the code…", "Running commands…", "Typing… and a helper joins!", "Waiting for you…",
+      "Hellooo? Still waiting!", "Oops!", "Woohoo! All done!", "*yawn*", "Zzz…", "Huh? I'm up!"],
   },
   tr: {
     ready: "Hazırım!",
@@ -55,7 +58,10 @@ window.DeskmatesI18n = {
     codexOff: "Codex bağlantısı kaldırıldı.",
     codexBusy: "Codex'te zaten başka bir notify programı var. Önce ~/.codex/config.toml dosyasından kaldır.",
     connectFailed: "Ayarlar değiştirilemedi:",
-    demo: ["İzle!", "Çalışıyorum…", "Seni bekliyorum…", "Eyvah!", "Zzz…", "Tadaa!"],
+    stillWaiting: "Hâlâ seni bekliyorum!",
+    love: "Ben de seni seviyorum!",
+    demo: ["Selam!", "Kodu okuyorum…", "Komut çalıştırıyorum…", "Yazıyorum… bir yardımcı geldi!", "Seni bekliyorum…",
+      "Hooop! Hâlâ bekliyorum!", "Eyvah!", "Yaşasın! Bitti!", "*esneme*", "Zzz…", "Ha? Uyandım!"],
   },
 };
 

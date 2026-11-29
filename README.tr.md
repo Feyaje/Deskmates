@@ -5,6 +5,13 @@ yaptığını gösterir: düşünüyor, çalışıyor, seni bekliyor, bitti ya d
 
 ![Deskmates karakterleri](docs/deskmates.gif)
 
+Altı temel durumun (boşta, çalışıyor, mutlu, bekliyor, hata, uyuyor) yanında
+on iki ek animasyonu var: ajanın kullandığı araca göre kitap okur ya da
+terminale bakar, büyük işlerde konfetiyle kutlar, el sallar, sürüklenirken
+sallanır, görev çubuğunda oturur, gözleriyle imleci izler, uyumadan önce
+esner, uzun süre bekletilince ısrarla çağırır, alt ajanlar için mini bir
+yardımcı çıkarır ve sevilince kalpler saçar.
+
 ## Kurulum
 
 [Releases](../../releases) sayfasından sistemine uygun kurulum dosyasını indirip

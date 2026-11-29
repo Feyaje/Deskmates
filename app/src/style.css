@@ -60,6 +60,67 @@ html, body {
 
 #pet:active { cursor: grabbing; }
 
+#pet-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+/* Mini helper: a small copy of the pet while a subagent works. */
+#mini {
+  position: absolute;
+  left: -34px;
+  bottom: 0;
+  image-rendering: pixelated;
+  background-repeat: no-repeat;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  animation: pop-in 0.3s steps(3) 1;
+}
+
+#mini.hidden { display: none; }
+
+#mini.poof {
+  animation: poof 0.4s steps(4) 1 forwards;
+}
+
+@keyframes pop-in {
+  0% { transform: scale(0.2); opacity: 0; }
+  60% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+@keyframes poof {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.25, 0.8); opacity: 0.7; }
+  100% { transform: scale(0.1, 1.6); opacity: 0; }
+}
+
+/* Pixel hearts floating up when the pet is petted. */
+#hearts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.heart {
+  position: absolute;
+  top: 20%;
+  color: #ff5d8f;
+  transform: translateX(-50%);
+  opacity: 0;
+  animation: heart-up 1.3s steps(10) 1 forwards;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.25));
+}
+
+.heart svg { display: block; }
+
+@keyframes heart-up {
+  0% { transform: translate(-50%, 10px) scale(0.6); opacity: 0; }
+  15% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(-50%, -70px) scale(0.9); opacity: 0; }
+}
+
 /* Short squash when the pet lands on the taskbar. */
 #pet.land {
   transform-origin: 50% 100%;
@@ -170,7 +231,14 @@ html, body {
   background: color-mix(in srgb, var(--warn) 8%, color-mix(in srgb, var(--accent) 6%, var(--paper)));
 }
 
+#bubble[data-state="insist"] {
+  --badge: var(--warn);
+  --badge-ink: var(--warn-ink);
+  background: color-mix(in srgb, var(--warn) 14%, color-mix(in srgb, var(--accent) 6%, var(--paper)));
+}
+
 #bubble[data-state="waiting"] #bubble-badge { animation: blink 1s steps(2, jump-none) infinite; }
+#bubble[data-state="insist"] #bubble-badge { animation: blink 0.5s steps(2, jump-none) infinite; }
 
 #bubble[data-state="sleep"] { --edge: color-mix(in srgb, var(--accent) 45%, var(--muted)); }
 
@@ -181,5 +249,8 @@ html, body {
 
 @media (prefers-reduced-motion: reduce) {
   #bubble { transition: none; }
-  #bubble[data-state="waiting"] #bubble-badge { animation: none; }
+  #bubble[data-state="waiting"] #bubble-badge,
+  #bubble[data-state="insist"] #bubble-badge,
+  #pet.land, #mini, #mini.poof, .heart { animation: none; }
+  .heart { opacity: 1; }
 }

@@ -7,7 +7,22 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const STATES: [&str; 6] = ["idle", "working", "happy", "waiting", "error", "sleep"];
+/// Core states first, then the extra animations (characters without them fall back, see pet.js).
+pub const STATES: [&str; 18] = [
+    "idle", "working", "happy", "waiting", "error", "sleep",
+    "reading", "terminal", "celebrate", "wave", "dragged", "sit",
+    "look_left", "look_right", "look_up", "yawn", "wake", "insist",
+];
+
+/// Which "working" animation fits a Claude Code tool: reading for look-ups,
+/// terminal for shell commands, typing (working) for edits and everything else.
+pub fn state_for_tool(tool: &str) -> &'static str {
+    match tool {
+        "Read" | "Grep" | "Glob" | "LS" | "WebFetch" | "WebSearch" | "NotebookRead" => "reading",
+        "Bash" | "BashOutput" | "KillShell" | "KillBash" | "PowerShell" => "terminal",
+        _ => "working",
+    }
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct PetEvent {
@@ -73,9 +88,17 @@ pub fn from_claude_code(v: &Value) -> Option<PetEvent> {
     let src = "claude-code";
     let ev = s(v, "hook_event_name")?;
     let e = match ev.as_str() {
-        "SessionStart" => PetEvent::new("idle", Some("@ready".into()), src),
+        "SessionStart" => {
+            let mut e = PetEvent::new("wave", Some("@ready".into()), src);
+            e.duration = Some(2500);
+            e
+        }
         "UserPromptSubmit" => PetEvent::new("working", Some("@thinking".into()), src),
-        "PreToolUse" => PetEvent::new("working", s(v, "tool_name").map(|t| format!("@tool:{t}")), src),
+        "PreToolUse" => {
+            let tool = s(v, "tool_name");
+            let state = tool.as_deref().map(state_for_tool).unwrap_or("working");
+            PetEvent::new(state, tool.map(|t| format!("@tool:{t}")), src)
+        }
         "PostToolUse" => PetEvent::new("working", None, src),
         "PreCompact" => PetEvent::new("working", Some("@compacting".into()), src),
         "Notification" => PetEvent::new("waiting", s(v, "message").or(Some("@needsYou".into())), src),
@@ -130,7 +153,7 @@ pub fn from_mudget(v: &Value) -> Option<PetEvent> {
         None => title,
     };
     let (state, key, dur) = match event.as_str() {
-        "task.done" | "task.completed" => ("happy", "@taskDone", Some(7000)),
+        "task.done" | "task.completed" => ("celebrate", "@taskDone", Some(7000)),
         "task.review" => ("waiting", "@taskReview", None),
         "task.started" | "task.moved" => ("working", "@taskMoved", Some(5000)),
         "task.created" => ("idle", "@taskCreated", Some(5000)),
@@ -182,6 +205,27 @@ mod tests {
     fn mudget_done() {
         let e = from_mudget(&json!({"event":"task.done","task":{"number":4,"title":"Login"}})).unwrap();
         assert_eq!(e.message.as_deref(), Some("@taskDone|#4 Login"));
+    }
+
+    #[test]
+    fn tools_pick_their_animation() {
+        let read = from_claude_code(&json!({"hook_event_name":"PreToolUse","tool_name":"Grep"})).unwrap();
+        assert_eq!(read.state.as_deref(), Some("reading"));
+        let bash = from_claude_code(&json!({"hook_event_name":"PreToolUse","tool_name":"Bash"})).unwrap();
+        assert_eq!(bash.state.as_deref(), Some("terminal"));
+        let edit = from_claude_code(&json!({"hook_event_name":"PreToolUse","tool_name":"Edit"})).unwrap();
+        assert_eq!(edit.state.as_deref(), Some("working"));
+        assert_eq!(edit.message.as_deref(), Some("@tool:Edit"));
+        let start = from_claude_code(&json!({"hook_event_name":"SessionStart"})).unwrap();
+        assert_eq!(start.state.as_deref(), Some("wave"));
+    }
+
+    #[test]
+    fn mudget_done_celebrates_and_new_states_pass_sanitizing() {
+        let e = from_mudget(&json!({"event":"task.done","task":{"number":1,"title":"x"}})).unwrap();
+        assert_eq!(e.state.as_deref(), Some("celebrate"));
+        let e = PetEvent { state: Some("Insist".into()), ..Default::default() }.sanitized();
+        assert_eq!(e.state.as_deref(), Some("insist"));
     }
 
     #[test]

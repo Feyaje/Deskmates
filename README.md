@@ -8,7 +8,11 @@ and projects are doing: thinking, working, waiting for you, done, or broken.
 [Türkçe](README.tr.md)
 
 - Floats above your windows (transparent, always on top, draggable)
-- Six moods: `idle`, `working`, `happy`, `waiting`, `error`, `sleep`
+- Six moods (`idle`, `working`, `happy`, `waiting`, `error`, `sleep`) and twelve
+  extra animations: it reads or uses a terminal depending on the agent's tool,
+  celebrates big wins, waves, dangles while dragged, sits on the taskbar,
+  follows your cursor with its eyes, yawns before sleeping, insists when you
+  keep it waiting, gets a mini helper for subagents and shows hearts when petted
 - Speech bubbles; click a bubble to open its link
 - Works with **Claude Code**, **Codex**, **Mudget Studio**, and anything that can run `curl`
 - Eight built-in characters, and you can add your own sprite sheet
@@ -40,7 +44,7 @@ curl -X POST http://127.0.0.1:47321/event -d '{"state":"error","message":"Tests 
 
 | Field | Meaning |
 |---|---|
-| `state` | `idle` `working` `happy` `waiting` `error` `sleep` |
+| `state` | `idle` `working` `happy` `waiting` `error` `sleep`, or an extra one: `reading` `terminal` `celebrate` `wave` `insist` `yawn` `wake` |
 | `message` | Text in the bubble (max 140 chars) |
 | `url` | Opened when the bubble is clicked (http/https only) |
 | `duration` | ms before returning to idle |

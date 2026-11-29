@@ -1,5 +1,14 @@
 // Sprite animator: renders one row of a sprite sheet as a looping animation.
 // Shared with docs/preview so the README demo and the app look the same.
+
+// Extra animations fall back to the closest core state when a character
+// (for example a user-made one) does not have them.
+const FALLBACK = {
+  reading: "working", terminal: "working", celebrate: "happy", wave: "happy",
+  dragged: "waiting", sit: "idle", look_left: "idle", look_right: "idle", look_up: "idle",
+  yawn: "sleep", wake: "happy", insist: "waiting",
+};
+
 class SpritePet {
   constructor(el) {
     this.el = el;
@@ -36,7 +45,7 @@ class SpritePet {
 
   stateInfo(state) {
     const states = this.character.manifest.states;
-    return states[state] || states.idle;
+    return states[state] || states[FALLBACK[state]] || states.idle;
   }
 
   setState(state, force = false) {
