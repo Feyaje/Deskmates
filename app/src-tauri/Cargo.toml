@@ -1,6 +1,6 @@
 [package]
 name = "deskmates"
-version = "0.1.0"
+version = "0.1.1"
 description = "A tiny pixel desktop pet that reacts to your AI agents and projects"
 authors = ["Deskmates contributors"]
 license = "MIT"

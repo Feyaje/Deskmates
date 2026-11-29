@@ -1,6 +1,6 @@
 {
   "name": "deskmates",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "CLI for the Deskmates desktop pet: make it react from scripts, Claude Code hooks and Codex notify",
   "type": "module",
   "bin": {

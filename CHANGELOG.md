@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- The speech bubble sits right above the pet's head again. In 0.1.0 the
+  extra room on top of the sprites pushed it up (64 px at the Large size).
+
 ## 0.1.0 — first release
 
 A tiny pixel pet for your desktop that shows what your AI agents and projects
