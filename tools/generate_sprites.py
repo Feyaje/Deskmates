@@ -450,31 +450,35 @@ def squash(img, sx, sy):
 
 
 def book(img, f):
-    """Open book held in front of the body; a page turns on frame 2."""
-    cover, page, line = (150, 62, 52), (246, 240, 222), (170, 160, 140)
-    ol = (60, 30, 26)
+    """A book held up to read: we see its back cover, the pages face the pet.
+    The page edges show along the top and a page flips over on frame 2."""
+    cover, cover_dark, page, edge = (150, 62, 52), (112, 42, 36), (246, 240, 222), (214, 204, 182)
+    ol, gold = (60, 30, 26), (236, 196, 92)
+    # back cover
     for x in range(14, 35):
-        put(img, x, 33, ol); put(img, x, 42, ol)
-    for y in range(33, 43):
+        put(img, x, 34, ol); put(img, x, 43, ol)
+    for y in range(34, 44):
         put(img, 14, y, ol); put(img, 34, y, ol)
     for x in range(15, 34):
-        for y in range(34, 42):
-            put(img, x, y, page)
-    for y in range(34, 42):
-        put(img, 24, y, cover)
+        for y in range(35, 43):
+            put(img, x, y, cover if y < 41 else cover_dark)
+    for y in range(35, 43):  # spine down the middle
+        put(img, 24, y, cover_dark)
+    for x in range(17, 22):  # small gold title plates
+        put(img, x, 37, gold)
+    for x in range(27, 32):
+        put(img, x, 37, gold)
+    # page edges between the covers, seen from above
     for x in range(15, 34):
-        put(img, x, 41, cover)
-    for ly in (35, 37, 39):
-        for x in range(16, 23):
-            if (x + ly) % 5:
-                put(img, x, ly, line)
-        for x in range(26, 33):
-            if (x + ly + f) % 4:
-                put(img, x, ly, line)
-    if f == 2:  # a page lifting
-        for x, y in ((25, 34), (26, 33), (27, 32), (28, 32), (29, 33)):
+        put(img, x, 33, page if x != 24 else edge)
+        put(img, x, 32, ol)
+    for x in (15, 33):
+        put(img, x, 33, edge)
+    if f == 2:  # a page turning over the top
+        for x, y in ((25, 31), (26, 30), (27, 30), (28, 30), (29, 31)):
             put(img, x, y, page)
             put(img, x, y - 1, ol)
+        put(img, 30, 31, ol)
 
 
 def terminal(img, f):
@@ -556,7 +560,7 @@ def extra_frame(ch, body, state, f):
         img.alpha_composite(lifted.rotate(angle, resample=Image.NEAREST, center=(24, 6)))
     elif state == "sit" and ch["id"] == "kivilcim":
         # No legs for the sun: its bottom ray is the foot and dangles over the edge.
-        swung = render_body(ch, leg=(0.0, 0.45, 0.0, -0.45)[f])
+        swung = render_body(ch, leg=(0.0, 0.2, 0.0, -0.2)[f])
         img.alpha_composite(layer(ch, swung, "happy" if f == 3 else "open", "smile"))
     elif state == "sit":
         swing = (0, 2, 0, -2)[f]

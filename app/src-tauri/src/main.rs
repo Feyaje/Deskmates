@@ -173,6 +173,27 @@ fn mouse_button_down() -> bool {
     }
 }
 
+/// Window height (logical px) for a pet size: room for the pet plus a
+/// five-line speech bubble. 2× → 242, 3× → 290 (the default), 4× → 338.
+fn window_height_for(scale: u8) -> f64 {
+    146.0 + 48.0 * scale.clamp(1, 6) as f64
+}
+
+/// Resizes the window for the pet size, keeping its bottom edge where it is
+/// (so a pet sitting on the taskbar stays there).
+#[tauri::command]
+fn fit_window(app: AppHandle, scale: u8) {
+    let Some(win) = app.get_webview_window("main") else { return };
+    let (Ok(pos), Ok(size), Ok(dpi)) = (win.outer_position(), win.inner_size(), win.scale_factor()) else { return };
+    let new_h = (window_height_for(scale) * dpi).round() as u32;
+    if new_h == size.height {
+        return;
+    }
+    let bottom = pos.y + size.height as i32;
+    let _ = win.set_size(tauri::PhysicalSize::new(size.width, new_h));
+    let _ = win.set_position(PhysicalPosition::new(pos.x, bottom - new_h as i32));
+}
+
 #[tauri::command]
 fn api_port() -> u16 {
     server::port()
@@ -390,7 +411,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(AppState(Mutex::new(UiState::default())))
-        .invoke_handler(tauri::generate_handler![list_user_characters, place_default, api_port, sync_ui, show_menu, snap_to_taskbar, mouse_button_down, cursor_offset])
+        .invoke_handler(tauri::generate_handler![list_user_characters, place_default, api_port, sync_ui, show_menu, snap_to_taskbar, mouse_button_down, cursor_offset, fit_window])
         .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
         .setup(|app| {
             let handle = app.handle().clone();
@@ -418,6 +439,13 @@ mod tests {
         let t2 = 1392 - 435 + 6;
         assert_eq!(snap_target_y(t2 - 25, 435, 1392, 1.5, 0.0, false), Some(t2));
         assert_eq!(snap_target_y(t2 - 30, 435, 1392, 1.5, 0.0, false), None);
+    }
+
+    #[test]
+    fn window_grows_with_the_pet() {
+        assert_eq!(super::window_height_for(3), 290.0);
+        assert_eq!(super::window_height_for(4), 338.0);
+        assert_eq!(super::window_height_for(2), 242.0);
     }
 
     #[test]

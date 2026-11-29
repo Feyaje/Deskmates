@@ -197,6 +197,16 @@ html, body {
 
 #bubble-body { min-width: 0; }
 
+/* Long messages are cut to the lines that fit above the pet (--max-lines is
+   set by main.js from the pet size); the full text is in the tooltip. */
+#bubble-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--max-lines, 4);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 #bubble.link { cursor: pointer; }
 #bubble.link #bubble-text {
   text-decoration: underline;

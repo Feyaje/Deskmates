@@ -128,6 +128,20 @@ async function loadCharacters() {
   return list;
 }
 
+// Show as many lines of bubble text as fit above the pet: start from 5 and
+// drop lines while the bubble would stick out of the top of the window.
+// offsetTop ignores the pop-in transform, so this measures the real layout.
+function fitBubble() {
+  const root = document.documentElement.style;
+  let lines = 5;
+  root.setProperty("--max-lines", String(lines));
+  while (bubble.offsetTop < 4 && lines > 1) {
+    lines -= 1;
+    root.setProperty("--max-lines", String(lines));
+  }
+}
+window.addEventListener("resize", fitBubble);
+
 function displayName(c) {
   const m = c.manifest;
   return lang === "tr" ? m.name : m.nameEn || m.name;
@@ -139,6 +153,7 @@ function selectCharacter(index, greet = true) {
   const c = characters[i];
   store.set("character", c.manifest.id);
   pet.setCharacter(c);
+  fitBubble();
   applyAccent(c);
   syncMenu();
   if (!miniEl.classList.contains("hidden")) mini.setCharacter(c);
@@ -164,7 +179,9 @@ function showBubble(message, source, url, ms, state) {
     bubble.classList.add("hidden");
     return;
   }
-  bubbleText.textContent = window.t(lang, message);
+  const text = window.t(lang, message);
+  bubbleText.textContent = text;
+  bubble.title = text;
   bubbleSrc.textContent = SOURCE_NAMES[source] ?? source ?? "";
   const s = state || pet.state || "idle";
   bubble.dataset.state = s;
@@ -172,6 +189,7 @@ function showBubble(message, source, url, ms, state) {
   bubbleUrl = url || null;
   bubble.classList.toggle("link", !!bubbleUrl);
   bubble.classList.remove("hidden");
+  fitBubble();
   bubbleTimer = setTimeout(() => bubble.classList.add("hidden"), ms);
 }
 
@@ -455,6 +473,7 @@ function currentIndex() {
 async function main() {
   applyTheme();
   pet.setScale(store.get("scale", 3));
+  await invoke("fit_window", { scale: pet.scale }).catch(() => {});
   characters = await loadCharacters();
   const saved = store.get("character", "kivilcim");
   const idx = Math.max(0, characters.findIndex((c) => c.manifest.id === saved));
@@ -472,7 +491,7 @@ async function main() {
 
   watchDragEnd();
   await listen("pet-event", (e) => handleEvent(e.payload));
-  await listen("tray", (e) => {
+  await listen("tray", async (e) => {
     const id = e.payload;
     if (id === "next") selectCharacter(currentIndex() + 1);
     else if (id === "demo") playDemo();
@@ -483,6 +502,8 @@ async function main() {
       const s = Number(id.slice(5));
       store.set("scale", s);
       pet.setScale(s);
+      await invoke("fit_window", { scale: s }).catch(() => {});
+      fitBubble();
       mini.setScale(miniScale());
       syncMenu();
       if (onTaskbar) checkTaskbar(false);

@@ -79,6 +79,16 @@ pub fn truncate(s: &str, max: usize) -> String {
     }
 }
 
+/// Short, readable tool name for the bubble: MCP tools
+/// (`mcp__server__send_message`) become "send message"; long names are cut.
+pub fn tool_label(tool: &str) -> String {
+    let name = match tool.strip_prefix("mcp__") {
+        Some(rest) => rest.rsplit("__").next().unwrap_or(rest).replace('_', " "),
+        None => tool.to_string(),
+    };
+    truncate(&name, 28)
+}
+
 fn s(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(|x| x.as_str()).map(|x| x.to_string())
 }
@@ -97,7 +107,7 @@ pub fn from_claude_code(v: &Value) -> Option<PetEvent> {
         "PreToolUse" => {
             let tool = s(v, "tool_name");
             let state = tool.as_deref().map(state_for_tool).unwrap_or("working");
-            PetEvent::new(state, tool.map(|t| format!("@tool:{t}")), src)
+            PetEvent::new(state, tool.map(|t| format!("@tool:{}", tool_label(&t))), src)
         }
         "PostToolUse" => PetEvent::new("working", None, src),
         "PreCompact" => PetEvent::new("working", Some("@compacting".into()), src),
@@ -226,6 +236,15 @@ mod tests {
         assert_eq!(e.state.as_deref(), Some("celebrate"));
         let e = PetEvent { state: Some("Insist".into()), ..Default::default() }.sanitized();
         assert_eq!(e.state.as_deref(), Some("insist"));
+    }
+
+    #[test]
+    fn long_tool_names_are_shortened() {
+        assert_eq!(tool_label("mcp__claude-code-remote__send_message"), "send message");
+        assert_eq!(tool_label("Edit"), "Edit");
+        assert_eq!(tool_label(&"x".repeat(40)).chars().count(), 28);
+        let e = from_claude_code(&json!({"hook_event_name":"PreToolUse","tool_name":"mcp__studio__create_tasks"})).unwrap();
+        assert_eq!(e.message.as_deref(), Some("@tool:create tasks"));
     }
 
     #[test]
