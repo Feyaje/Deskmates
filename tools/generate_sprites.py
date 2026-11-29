@@ -1,0 +1,440 @@
+"""Deskmates sprite generator.
+
+Draws every built-in character procedurally as pixel art and writes, per
+character, `app/src/characters/<id>/sheet.png` + `character.json`.
+
+Sheet layout: one row per state (STATES order), FRAMES columns, FRAME px cells.
+Run:  python tools/generate_sprites.py
+"""
+import json
+import math
+import os
+from PIL import Image, ImageDraw
+
+FRAME = 48
+FRAMES = 4
+STATES = ["idle", "working", "happy", "waiting", "error", "sleep"]
+FPS = {"idle": 3, "working": 8, "happy": 8, "waiting": 3, "error": 8, "sleep": 2}
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+OUT = os.path.join(ROOT, "app", "src", "characters")
+
+
+def shade(c, f):
+    return tuple(max(0, min(255, int(v * f))) for v in c)
+
+
+def lighten(c, a):
+    return tuple(int(v + (255 - v) * a) for v in c)
+
+
+# --------------------------------------------------------------- characters
+# Each character: draw(d) paints region ids into an "L" image; palette maps
+# region id -> base RGB; face describes eyes/mouth; extra(img, state, f) adds
+# character-specific decoration after shading.
+
+def draw_kivilcim(d):
+    cx, cy = 24, 30
+    for i in range(8):
+        a = i * math.pi / 4 - math.pi / 2
+        pts = []
+        for r, da in ((9, -0.32), (17, 0), (9, 0.32)):
+            pts.append((cx + r * math.cos(a + da), cy + r * math.sin(a + da)))
+        d.polygon(pts, fill=2)
+    d.ellipse((cx - 11, cy - 11, cx + 11, cy + 11), fill=1)
+
+
+def draw_demli(d):
+    # ince belli Turkish tea glass: wide rim, slim waist, rounder belly, flat foot
+    glass = [(14, 8), (34, 8), (33, 11), (30, 17), (28, 22), (28, 24), (30, 27), (32, 31),
+             (32, 35), (30, 39), (18, 39), (16, 35), (16, 31), (18, 27), (20, 24), (20, 22), (18, 17), (15, 11)]
+    d.polygon(glass, fill=1)
+    tea = [(17, 13), (31, 13), (29, 18), (27, 22), (27, 24), (29, 27), (30, 31),
+           (30, 35), (29, 37), (19, 37), (18, 35), (18, 31), (19, 27), (21, 24), (21, 22), (19, 18)]
+    d.polygon(tea, fill=2)
+    d.ellipse((9, 39, 39, 44), fill=3)
+    d.ellipse((17, 40, 31, 42), fill=4)
+
+
+def draw_karti(d):
+    d.rectangle((16, 39, 18, 44), fill=4)
+    d.rectangle((30, 39, 32, 44), fill=4)
+    d.polygon([(12, 12), (36, 12), (36, 33), (29, 40), (12, 40)], fill=1)
+    d.polygon([(36, 33), (29, 33), (29, 40)], fill=2)
+    d.ellipse((21, 8, 27, 14), fill=3)
+
+
+def draw_bloki(d):
+    d.rectangle((15, 39, 20, 44), fill=3)
+    d.rectangle((28, 39, 33, 44), fill=3)
+    d.rectangle((11, 13, 37, 40), fill=1)
+    d.rectangle((11, 13, 37, 19), fill=2)
+    for x, h in ((13, 3), (17, 1), (22, 4), (27, 2), (32, 3), (35, 1)):
+        d.rectangle((x, 20, x + 1, 19 + h), fill=2)
+
+
+def draw_mantar(d):
+    d.rounded_rectangle((16, 24, 32, 43), radius=5, fill=3)
+    d.chord((7, 7, 41, 37), 180, 360, fill=1)
+    d.rectangle((7, 21, 41, 24), fill=1)
+    for box in ((12, 14, 17, 19), (22, 9, 28, 14), (32, 15, 36, 19), (17, 19, 20, 22)):
+        d.ellipse(box, fill=2)
+
+
+def draw_simit(d):
+    d.ellipse((8, 14, 40, 44), fill=1)
+    d.ellipse((21, 34, 27, 39), fill=0)
+
+
+def draw_pati(d):
+    d.line([(35, 40), (41, 36), (42, 29), (40, 24)], fill=1, width=3)
+    d.polygon([(12, 24), (14, 10), (22, 18)], fill=1)
+    d.polygon([(26, 18), (34, 10), (36, 24)], fill=1)
+    d.polygon([(14, 19), (15, 13), (19, 17)], fill=2)
+    d.polygon([(29, 17), (33, 13), (34, 19)], fill=2)
+    d.ellipse((11, 16, 37, 44), fill=1)
+    d.ellipse((18, 32, 30, 44), fill=3)
+
+
+def draw_cip(d):
+    d.line([(24, 6), (24, 13)], fill=3, width=1)
+    d.ellipse((21, 3, 27, 9), fill=4)
+    d.rectangle((17, 34, 31, 41), fill=5)
+    d.rectangle((15, 41, 21, 44), fill=3)
+    d.rectangle((27, 41, 33, 44), fill=3)
+    d.rounded_rectangle((10, 12, 38, 35), radius=5, fill=1)
+    d.rectangle((7, 20, 9, 27), fill=3)
+    d.rectangle((39, 20, 41, 27), fill=3)
+    d.rounded_rectangle((14, 16, 34, 31), radius=3, fill=2)
+
+
+CHARACTERS = [
+    {"id": "kivilcim", "name": "Kıvılcım", "en": "Spark", "draw": draw_kivilcim,
+     "pal": {1: (236, 120, 44), 2: (250, 178, 62)}, "outline": (92, 36, 14),
+     "face": {"eyes": ((19, 28), (29, 28)), "mouth": (24, 34), "color": (43, 20, 6), "blush": True}},
+    {"id": "demli", "name": "Demli", "en": "Steep", "draw": draw_demli,
+     "pal": {1: (214, 234, 244), 2: (178, 58, 26), 3: (204, 56, 48), 4: (232, 96, 84)}, "outline": (58, 28, 30),
+     "face": {"eyes": ((22, 30), (27, 30)), "mouth": (24, 34), "color": (255, 246, 230), "blush": False, "screen": True}},
+    {"id": "karti", "name": "Kartı", "en": "Cardy", "draw": draw_karti,
+     "pal": {1: (247, 206, 82), 2: (219, 168, 44), 3: (226, 78, 60), 4: (128, 96, 36)}, "outline": (84, 62, 20),
+     "face": {"eyes": ((19, 25), (29, 25)), "mouth": (24, 31), "color": (52, 40, 14), "blush": True}},
+    {"id": "bloki", "name": "Bloki", "en": "Blocky", "draw": draw_bloki,
+     "pal": {1: (150, 108, 70), 2: (98, 170, 72), 3: (110, 78, 50)}, "outline": (44, 32, 22),
+     "face": {"eyes": ((18, 27), (30, 27)), "mouth": (24, 33), "color": (30, 22, 14), "blush": True, "square": True}},
+    {"id": "mantar", "name": "Mantar", "en": "Shroom", "draw": draw_mantar,
+     "pal": {1: (214, 58, 64), 2: (250, 244, 232), 3: (244, 226, 196)}, "outline": (78, 26, 34),
+     "face": {"eyes": ((20, 31), (28, 31)), "mouth": (24, 36), "color": (60, 34, 26), "blush": True}},
+    {"id": "simit", "name": "Simit", "en": "Simit", "draw": draw_simit,
+     "pal": {1: (196, 120, 56)}, "outline": (84, 44, 18),
+     "face": {"eyes": ((19, 23), (29, 23)), "mouth": (24, 28), "color": (52, 24, 8), "blush": True}},
+    {"id": "pati", "name": "Pati", "en": "Paws", "draw": draw_pati,
+     "pal": {1: (132, 140, 158), 2: (240, 160, 170), 3: (236, 236, 240)}, "outline": (40, 42, 56),
+     "face": {"eyes": ((19, 26), (29, 26)), "mouth": (24, 30), "color": (32, 34, 44), "blush": True, "cat": True}},
+    {"id": "cip", "name": "Çip", "en": "Chip", "draw": draw_cip,
+     "pal": {1: (70, 176, 170), 2: (24, 40, 52), 3: (120, 132, 140), 4: (246, 196, 64), 5: (52, 140, 136)}, "outline": (18, 50, 54),
+     "face": {"eyes": ((20, 23), (28, 23)), "mouth": (24, 27), "color": (110, 240, 230), "blush": False, "screen": True}},
+]
+
+
+# --------------------------------------------------------------- rendering
+def render_body(ch):
+    reg = Image.new("L", (FRAME, FRAME), 0)
+    ch["draw"](ImageDraw.Draw(reg))
+    px = reg.load()
+    img = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
+    out = img.load()
+
+    def r(x, y):
+        return px[x, y] if 0 <= x < FRAME and 0 <= y < FRAME else 0
+
+    for y in range(FRAME):
+        for x in range(FRAME):
+            k = px[x, y]
+            if not k:
+                continue
+            base = ch["pal"][k]
+            c = base
+            if r(x, y + 1) != k or r(x + 1, y) != k:
+                c = shade(base, 0.78)
+            elif r(x, y - 1) != k or r(x - 1, y) != k:
+                c = lighten(base, 0.35)
+            elif r(x, y + 2) != k or r(x + 2, y + 1) != k:
+                c = shade(base, 0.9)
+            out[x, y] = c + (255,)
+    # specular dot top-left of the largest region
+    for y in range(FRAME):
+        for x in range(FRAME):
+            if px[x, y] == 1 and r(x - 1, y) == 1 and r(x, y - 1) == 1 and r(x - 2, y) != 1 and r(x, y - 2) != 1:
+                out[x + 1, y + 1] = lighten(ch["pal"][1], 0.7) + (255,)
+    # outline
+    ol = ch["outline"] + (255,)
+    edge = []
+    for y in range(FRAME):
+        for x in range(FRAME):
+            if px[x, y]:
+                continue
+            if any(r(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                edge.append((x, y))
+    for x, y in edge:
+        out[x, y] = ol
+    # sesame for simit
+    if ch["id"] == "simit":
+        for sx, sy in ((14, 20), (22, 17), (31, 19), (35, 27), (12, 31), (33, 36), (16, 39), (25, 42), (29, 15), (11, 25)):
+            if px[sx, sy] == 1:
+                out[sx, sy] = (250, 236, 200, 255)
+                out[sx + 1, sy] = (226, 206, 160, 255)
+    # glass shine for demli
+    if ch["id"] == "demli":
+        for gy in range(10, 16):
+            out[17 if gy < 12 else 18, gy] = (255, 255, 255, 255)
+        for gy in (29, 30, 31, 32):
+            out[19, gy] = (236, 140, 110, 255)
+    # note lines for karti
+    if ch["id"] == "karti":
+        for ly in (16, 19):
+            for lx in range(15, 33):
+                out[lx, ly] = shade(ch["pal"][1], 0.86) + (255,)
+    return img
+
+
+def put(img, x, y, c):
+    if 0 <= x < FRAME and 0 <= y < FRAME:
+        img.putpixel((x, y), c + (255,) if len(c) == 3 else c)
+
+
+def draw_eye(img, x, y, kind, face):
+    c = face["color"]
+    hl = (255, 255, 255) if not face.get("screen") else (220, 255, 250)
+    if kind == "closed":
+        for dx in (-1, 0, 1):
+            put(img, x + dx, y + 1, c)
+    elif kind == "happy":
+        put(img, x - 1, y + 1, c); put(img, x, y, c); put(img, x + 1, y + 1, c)
+    elif kind == "x":
+        for dx, dy in ((-1, -1), (1, -1), (0, 0), (-1, 1), (1, 1)):
+            put(img, x + dx, y + dy, c)
+    elif face.get("small"):
+        put(img, x, y, c); put(img, x, y + 1, c)
+    else:
+        sq = face.get("square")
+        w = 2
+        h = 2 if sq else 3
+        oy = {"up": -1, "down": 1}.get(kind, 0)
+        ox = 1 if kind == "side" else 0
+        for dx in range(w):
+            for dy in range(h):
+                put(img, x - 1 + dx + ox, y - 1 + dy + oy, c)
+        if not face.get("screen"):
+            put(img, x + ox, y - 1 + oy, hl)
+
+
+def draw_mouth(img, x, y, kind, face):
+    c = face["color"] if not face.get("screen") else face["color"]
+    if face.get("cat") and kind in ("smile", "flat"):
+        put(img, x, y - 1, (240, 140, 150))
+        put(img, x - 1, y, c); put(img, x + 1, y, c)
+        put(img, x - 2, y - 1, c); put(img, x + 2, y - 1, c)
+        return
+    if kind == "smile":
+        put(img, x - 1, y, c); put(img, x, y + 1, c); put(img, x + 1, y, c)
+    elif kind == "open":
+        for dx in (-1, 0, 1):
+            put(img, x + dx, y, c)
+            put(img, x + dx, y + 1, (200, 70, 80) if not face.get("screen") else c)
+        put(img, x - 2, y, c); put(img, x + 2, y, c)
+    elif kind == "wavy":
+        for i, dx in enumerate((-2, -1, 0, 1, 2)):
+            put(img, x + dx, y + (i % 2), c)
+    elif kind == "o":
+        put(img, x, y, c); put(img, x, y + 1, c)
+    else:
+        put(img, x - 1, y, c); put(img, x, y, c)
+
+
+def draw_face(img, ch, eyes, mouth, dx, dy):
+    f = ch["face"]
+    for ex, ey in f["eyes"]:
+        draw_eye(img, ex + dx, ey + dy, eyes, f)
+    mx, my = f["mouth"]
+    draw_mouth(img, mx + dx, my + dy, mouth, f)
+    if f.get("blush") and eyes != "x":
+        (lx, ly), (rx, ry) = f["eyes"]
+        for bx in (lx - 3, rx + 2):
+            put(img, bx + dx, ly + 3 + dy, (246, 140, 140))
+            put(img, bx + 1 + dx, ly + 3 + dy, (246, 140, 140))
+
+
+GLYPHS = {
+    "z": ["111", "001", "010", "100", "111"],
+    "!": ["1", "1", "1", "0", "1"],
+    "?": ["111", "001", "011", "000", "010"],
+}
+
+
+def glyph(img, ch, x, y, color, outline=(30, 30, 40)):
+    rows = GLYPHS[ch]
+    for gy, row in enumerate(rows):
+        for gx, v in enumerate(row):
+            if v == "1":
+                for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    px = x + gx + ox, y + gy + oy
+                    if 0 <= px[0] < FRAME and 0 <= px[1] < FRAME and img.getpixel(px)[3] == 0:
+                        put(img, *px, outline)
+    for gy, row in enumerate(rows):
+        for gx, v in enumerate(row):
+            if v == "1":
+                put(img, x + gx, y + gy, color)
+
+
+def star(img, x, y, size, color=(255, 220, 90)):
+    put(img, x, y, color)
+    if size > 0:
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            put(img, x + dx, y + dy, color)
+    put(img, x, y, (255, 255, 230))
+
+
+def laptop(img, f):
+    """Laptop seen from the side, screen facing the pet (pet stands on its left)."""
+    reg = Image.new("L", (FRAME, FRAME), 0)
+    d = ImageDraw.Draw(reg)
+    d.polygon([(42, 40), (45, 40), (46, 27), (44, 27)], fill=1)   # lid, hinged at the back edge of the base
+    d.rectangle((29, 41, 45, 43), fill=2)                          # base
+    px = reg.load()
+    pal = {1: (150, 158, 172), 2: (196, 204, 216)}
+    outline = (34, 38, 50, 255)
+    glow = (140, 226, 255)
+
+    def r(x, y):
+        return px[x, y] if 0 <= x < FRAME and 0 <= y < FRAME else 0
+
+    for y in range(FRAME):
+        for x in range(FRAME):
+            k = px[x, y]
+            if k:
+                c = pal[k]
+                if r(x, y + 1) != k or r(x + 1, y) != k:
+                    c = shade(c, 0.8)
+                elif r(x, y - 1) != k:
+                    c = lighten(c, 0.4)
+                put(img, x, y, c)
+            elif any(r(x + a, y + b) for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                put(img, x, y, outline)
+    # screen surface on the pet side of the lid
+    for y in range(28, 40):
+        for x in range(40, 47):
+            if px[x, y] == 1 and not r(x - 1, y):
+                put(img, x, y, glow)
+                break
+    # light spilling from the screen towards the pet
+    for i, (gx, gy) in enumerate(((40, 31), (39, 34), (40, 37))):
+        if (f + i) % 2 == 0:
+            put(img, gx, gy, glow + (120,))
+    # keys being tapped
+    for i, kx in enumerate((31, 33, 35, 37)):
+        if (f + i) % 2 == 0:
+            put(img, kx, 41, (90, 100, 120))
+
+
+def ground_shadow(img, lift, cx=24, w=None):
+    w = w or max(6, 12 - lift)
+    for x in range(cx - w, cx + w):
+        put(img, x, 45, (0, 0, 0, 60))
+        if abs(x - cx) < w - 2:
+            put(img, x, 46, (0, 0, 0, 40))
+
+
+def steam(img, f):
+    for i, bx in enumerate((19, 24, 29)):
+        ph = (f + i) % 4
+        for k in range(3):
+            y = 8 - k * 2 - ph
+            x = bx + (1 if (k + ph) % 2 else 0)
+            if 0 <= y:
+                put(img, x, y, (210, 214, 222, 200))
+
+
+def frame(ch, body, state, f):
+    img = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
+    dx = dy = 0
+    eyes, mouth = "open", "smile"
+    if state == "idle":
+        dy = (0, 0, 1, 1)[f]
+        if f == 3:
+            eyes = "closed"
+    elif state == "working":
+        dx = -5
+        dy = (0, 1, 0, 1)[f]
+        eyes, mouth = "side", "flat"
+    elif state == "happy":
+        dy = (0, -3, -5, -3)[f]
+        eyes, mouth = "happy", "open"
+    elif state == "waiting":
+        dx = (0, 0, 1, 1)[f]
+        eyes, mouth = "up", "o"
+    elif state == "error":
+        dx = (-1, 1, -1, 1)[f]
+        eyes, mouth = "x", "wavy"
+    elif state == "sleep":
+        dy = (1, 1, 2, 2)[f]
+        eyes, mouth = "closed", "o"
+    if state == "working":
+        ground_shadow(img, 0, cx=26, w=19)   # one shadow under pet + laptop
+    else:
+        ground_shadow(img, -dy if dy < 0 else 0)
+    if state == "sleep":
+        b = body.copy()
+        img.alpha_composite(b, (dx, dy))
+    else:
+        img.alpha_composite(body, (dx, dy))
+    draw_face(img, ch, eyes, mouth, dx, dy)
+    if ch["id"] == "demli" and state in ("idle", "working", "happy"):
+        steam(img, f)
+    if state == "working":
+        laptop(img, f)
+    elif state == "happy":
+        for i, (sx, sy) in enumerate(((7, 12), (41, 9), (5, 28), (43, 24))):
+            star(img, sx, sy + ((f + i) % 2), (f + i) % 2)
+    elif state == "waiting":
+        glyph(img, "?", 39, 4 + (f % 2), (120, 200, 255))
+    elif state == "error":
+        if f % 2 == 0:
+            glyph(img, "!", 41, 3, (255, 80, 70))
+    elif state == "sleep":
+        for i in range(2):
+            ph = (f + i * 2) % 4
+            glyph(img, "z", 33 + ph * 2, 12 - ph * 3, (190, 200, 255))
+    return img
+
+
+def main():
+    index = []
+    for ch in CHARACTERS:
+        body = render_body(ch)
+        sheet = Image.new("RGBA", (FRAME * FRAMES, FRAME * len(STATES)), (0, 0, 0, 0))
+        for si, st in enumerate(STATES):
+            for f in range(FRAMES):
+                sheet.alpha_composite(frame(ch, body, st, f), (f * FRAME, si * FRAME))
+        d = os.path.join(OUT, ch["id"])
+        os.makedirs(d, exist_ok=True)
+        sheet.save(os.path.join(d, "sheet.png"))
+        manifest = {
+            "id": ch["id"],
+            "name": ch["name"],
+            "nameEn": ch["en"],
+            "author": "Deskmates",
+            "license": "CC0-1.0",
+            "sheet": "sheet.png",
+            "frameWidth": FRAME,
+            "frameHeight": FRAME,
+            "states": {st: {"row": i, "frames": FRAMES, "fps": FPS[st]} for i, st in enumerate(STATES)},
+        }
+        with open(os.path.join(d, "character.json"), "w", encoding="utf-8") as fh:
+            json.dump(manifest, fh, ensure_ascii=False, indent=2)
+        index.append(ch["id"])
+    with open(os.path.join(OUT, "index.json"), "w", encoding="utf-8") as fh:
+        json.dump(index, fh, indent=2)
+    print("generated", len(index), "characters")
+
+
+if __name__ == "__main__":
+    main()

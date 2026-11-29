@@ -1,0 +1,60 @@
+# Contributing
+
+Bug reports, translations and new characters are all welcome.
+
+## Character format
+
+```
+my-pet/
+  character.json
+  sheet.png
+```
+
+```json
+{
+  "id": "my-pet",
+  "name": "My Pet",
+  "nameEn": "My Pet",
+  "author": "your-github-name",
+  "license": "CC0-1.0",
+  "sheet": "sheet.png",
+  "frameWidth": 48,
+  "frameHeight": 48,
+  "states": {
+    "idle":    { "row": 0, "frames": 4, "fps": 3 },
+    "working": { "row": 1, "frames": 4, "fps": 8 },
+    "happy":   { "row": 2, "frames": 4, "fps": 8 },
+    "waiting": { "row": 3, "frames": 4, "fps": 3 },
+    "error":   { "row": 4, "frames": 4, "fps": 8 },
+    "sleep":   { "row": 5, "frames": 4, "fps": 2 }
+  }
+}
+```
+
+- Transparent PNG, frames left to right, one row per state.
+- Any frame size works; 32–64 px pixel art looks best (it is scaled up with
+  nearest-neighbour).
+- A missing state falls back to `idle`.
+
+### Rules for the built-in set
+
+- Original art only, released as CC0.
+- No characters, mascots or logos owned by other companies or franchises.
+- Keep the feet on the bottom ~4 px of the frame so every pet stands on the
+  same line.
+
+To add one to the repo, put it in `app/src/characters/<id>/` and add the id to
+`app/src/characters/index.json`. Procedurally drawn characters can be added to
+`tools/generate_sprites.py` instead.
+
+## Translations
+
+Add a language object to `app/src/i18n.js` with the same keys as `en`, and a
+menu item in `app/src-tauri/src/main.rs`.
+
+## Code
+
+- `app/src-tauri/src/events.rs` — maps Claude Code / Codex / Mudget payloads to pet events (has unit tests: `cargo test`)
+- `app/src-tauri/src/server.rs` — local HTTP API
+- `app/src/` — the pet window (plain HTML/JS, no bundler)
+- `cli/` — `deskmate` command
