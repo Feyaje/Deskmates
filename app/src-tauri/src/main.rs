@@ -97,36 +97,44 @@ const SNAP_DISTANCE: f64 = 18.0;
 /// The page keeps this much (CSS px) under the pet's feet; snapping lets the feet touch the taskbar.
 const FEET_GAP: f64 = 4.0;
 
-/// Where the window's top should go to sit on the bottom of the work area
-/// (the top of a bottom taskbar), or `None` when it is too far away.
-/// All values are physical pixels.
-fn snap_target_y(win_y: i32, win_h: u32, work_bottom: i32, scale: f64) -> Option<i32> {
-    let target = work_bottom - win_h as i32 + (FEET_GAP * scale).round() as i32;
-    let dist = (win_y - target).abs() as f64;
-    (dist <= SNAP_DISTANCE * scale).then_some(target)
+/// Window tops (physical px) for the two poses on a bottom taskbar: standing
+/// with the feet on it, or sitting on its edge with the legs hanging in front
+/// of it (`sink` = how far the seat is above the sprite's feet, logical px).
+fn pose_targets(win_h: u32, work_bottom: i32, scale: f64, sink: f64) -> (i32, i32) {
+    let stand = work_bottom - win_h as i32 + (FEET_GAP * scale).round() as i32;
+    (stand, stand + (sink.clamp(0.0, 200.0) * scale).round() as i32)
+}
+
+/// The pose target for `sitting` when the window is close to either pose, else `None`.
+fn snap_target_y(win_y: i32, win_h: u32, work_bottom: i32, scale: f64, sink: f64, sitting: bool) -> Option<i32> {
+    let (stand, sit) = pose_targets(win_h, work_bottom, scale, sink);
+    let near = |t: i32| ((win_y - t).abs() as f64) <= SNAP_DISTANCE * scale;
+    (near(stand) || near(sit)).then_some(if sitting { sit } else { stand })
 }
 
 #[derive(Serialize)]
 struct SnapResult {
-    /// The pet sits on the taskbar now.
+    /// The pet is on the taskbar now.
     on_taskbar: bool,
     /// It was moved there by this call (play the landing animation).
     moved: bool,
 }
 
-/// Called after a drag ends (and once at start): sits the pet on the taskbar
-/// when it was dropped close to it.
+/// After a drag (and at start, and when the pet sits down or stands up):
+/// puts the pet on the taskbar in the given pose when it is close to it.
 #[tauri::command]
-fn snap_to_taskbar(app: AppHandle) -> SnapResult {
+fn snap_to_taskbar(app: AppHandle, sink: f64, sitting: bool) -> SnapResult {
     let none = SnapResult { on_taskbar: false, moved: false };
     let Some(win) = app.get_webview_window("main") else { return none };
     let (Ok(pos), Ok(size), Ok(scale)) = (win.outer_position(), win.outer_size(), win.scale_factor()) else { return none };
     let Ok(Some(monitor)) = win.current_monitor() else { return none };
     let area = monitor.work_area();
     let work_bottom = area.position.y + area.size.height as i32;
-    match snap_target_y(pos.y, size.height, work_bottom, scale) {
+    match snap_target_y(pos.y, size.height, work_bottom, scale, sink, sitting) {
         Some(y) if y != pos.y => {
             let moved = win.set_position(PhysicalPosition::new(pos.x, y)).is_ok();
+            // Stay in front of the taskbar so the hanging legs are visible.
+            let _ = win.set_always_on_top(true);
             SnapResult { on_taskbar: moved, moved }
         }
         Some(_) => SnapResult { on_taskbar: true, moved: false },
@@ -401,14 +409,26 @@ mod tests {
 
     #[test]
     fn snaps_only_when_close() {
-        // 290 px window, work area ends at 1392 (taskbar below), 100 % scale.
+        // 290 px window, work area ends at 1392 (taskbar below), 100 % scale, no sitting offset.
         let target = 1392 - 290 + 4;
-        assert_eq!(snap_target_y(target - 10, 290, 1392, 1.0), Some(target));
-        assert_eq!(snap_target_y(target + 15, 290, 1392, 1.0), Some(target));
-        assert_eq!(snap_target_y(target - 40, 290, 1392, 1.0), None);
+        assert_eq!(snap_target_y(target - 10, 290, 1392, 1.0, 0.0, false), Some(target));
+        assert_eq!(snap_target_y(target + 15, 290, 1392, 1.0, 0.0, false), Some(target));
+        assert_eq!(snap_target_y(target - 40, 290, 1392, 1.0, 0.0, false), None);
         // 150 % scale: distances grow with it.
         let t2 = 1392 - 435 + 6;
-        assert_eq!(snap_target_y(t2 - 25, 435, 1392, 1.5), Some(t2));
-        assert_eq!(snap_target_y(t2 - 30, 435, 1392, 1.5), None);
+        assert_eq!(snap_target_y(t2 - 25, 435, 1392, 1.5, 0.0, false), Some(t2));
+        assert_eq!(snap_target_y(t2 - 30, 435, 1392, 1.5, 0.0, false), None);
+    }
+
+    #[test]
+    fn sitting_sinks_the_window_and_both_poses_count_as_on_taskbar() {
+        let stand = 1392 - 290 + 4;
+        let sit = stand + 18;
+        // Dropped near the standing spot, asked to sit: goes down by the sink.
+        assert_eq!(snap_target_y(stand - 5, 290, 1392, 1.0, 18.0, true), Some(sit));
+        // Already sitting, stands up again.
+        assert_eq!(snap_target_y(sit, 290, 1392, 1.0, 18.0, false), Some(stand));
+        // Far below both: not on the taskbar.
+        assert_eq!(snap_target_y(sit + 40, 290, 1392, 1.0, 18.0, true), None);
     }
 }

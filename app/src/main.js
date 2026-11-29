@@ -196,8 +196,24 @@ function displayState() {
   return look;
 }
 
+// In "sit" the seat is this many sprite pixels above the feet (SEAT_ROW in
+// tools/generate_sprites.py); the window goes down by that much so the legs
+// hang in front of the taskbar.
+const SIT_SINK = 6;
+let sittingPose = false;
+
 function render() {
-  pet.setState(displayState());
+  const state = displayState();
+  pet.setState(state);
+  const sitting = state === "sit";
+  if (onTaskbar && sitting !== sittingPose) {
+    sittingPose = sitting;
+    invoke("snap_to_taskbar", { sink: sinkPx(), sitting }).catch(() => {});
+  }
+}
+
+function sinkPx() {
+  return SIT_SINK * pet.scale;
 }
 
 function armSleep() {
@@ -361,9 +377,12 @@ function scheduleSnap(ms) {
 }
 
 async function checkTaskbar(afterDrag) {
-  const res = await invoke("snap_to_taskbar").catch(() => null);
   dragging = false;
+  // Sit down when the pet is idle; otherwise stand on the taskbar.
+  const sitting = mood === "idle";
+  const res = await invoke("snap_to_taskbar", { sink: sinkPx(), sitting }).catch(() => null);
   onTaskbar = !!res?.on_taskbar;
+  sittingPose = onTaskbar && sitting;
   if (res?.moved && afterDrag) land();
   render();
 }
@@ -390,6 +409,7 @@ window.addEventListener("mousemove", (e) => {
     userDragging = true;
     dragging = true;
     onTaskbar = false;
+    sittingPose = false;
     render();
     tauri?.window?.getCurrentWindow().startDragging();
     scheduleSnap(600);
@@ -465,6 +485,7 @@ async function main() {
       pet.setScale(s);
       mini.setScale(miniScale());
       syncMenu();
+      if (onTaskbar) checkTaskbar(false);
     } else if (id.startsWith("theme-")) {
       theme = id.slice(6);
       store.set("theme", theme);

@@ -41,6 +41,9 @@ my-pet/
   `celebrate`, 4 for the rest). A character without them falls back to the
   closest core state (see `FALLBACK` in `app/src/pet.js`); anything else
   missing falls back to `idle`.
+- In `sit` the seat (bottom of the body) is 6 px above the bottom of the frame;
+  the app lowers the window by that much so the legs hang in front of the
+  taskbar.
 - `accent` (optional) colours the speech bubble's frame and badge. Without it,
   the most common bright colour of the idle frame is used.
 

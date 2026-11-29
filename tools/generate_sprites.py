@@ -28,6 +28,10 @@ FPS = {
     "look_left": 2, "look_right": 2, "look_up": 2, "yawn": 3, "wake": 4, "insist": 8,
 }
 MAX_FRAMES = max([4] + list(FRAMES.values()))
+# In "sit" the body ends just above this row and the legs hang below it; the
+# app lowers the window so this row lines up with the top of the taskbar
+# (SIT_SINK in app/src/main.js = FRAME - SEAT_ROW).
+SEAT_ROW = 42
 
 
 def frames_of(state):
@@ -49,10 +53,11 @@ def lighten(c, a):
 # region id -> base RGB; face describes eyes/mouth; extra(img, state, f) adds
 # character-specific decoration after shading.
 
-def draw_kivilcim(d):
+def draw_kivilcim(d, leg=0.0):
+    """`leg` swings the bottom ray, which is Kıvılcım's one and only foot."""
     cx, cy = 24, 30
     for i in range(8):
-        a = i * math.pi / 4 - math.pi / 2
+        a = i * math.pi / 4 - math.pi / 2 + (leg if i == 4 else 0.0)
         pts = []
         for r, da in ((9, -0.32), (17, 0), (9, 0.32)):
             pts.append((cx + r * math.cos(a + da), cy + r * math.sin(a + da)))
@@ -153,9 +158,9 @@ CHARACTERS = [
 
 
 # --------------------------------------------------------------- rendering
-def render_body(ch):
+def render_body(ch, **pose):
     reg = Image.new("L", (FRAME, FRAME), 0)
-    ch["draw"](ImageDraw.Draw(reg))
+    ch["draw"](ImageDraw.Draw(reg), **pose)
     px = reg.load()
     img = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
     out = img.load()
@@ -388,21 +393,41 @@ def steam(img, f):
 CONFETTI = [(255, 92, 92), (255, 200, 60), (90, 200, 255), (120, 220, 120), (220, 120, 255), (255, 150, 200)]
 
 
+# Hands and legs in each character's own colours: (fill, shade, pad).
+LIMBS = {
+    "kivilcim": ((250, 178, 62), (214, 128, 40), None),
+    "demli": ((232, 96, 84), (176, 52, 44), None),
+    "karti": ((247, 206, 82), (200, 160, 50), None),
+    "bloki": ((150, 108, 70), (110, 78, 50), None),
+    "mantar": ((244, 226, 196), (206, 186, 150), None),
+    "simit": ((214, 140, 72), (170, 104, 48), None),
+    "pati": ((150, 158, 174), (110, 116, 132), (240, 160, 170)),
+    "cip": ((150, 162, 170), (104, 114, 122), None),
+}
+
+
+def limb_colours(ch):
+    return LIMBS.get(ch["id"], (lighten(ch["pal"][1], 0.15), shade(ch["pal"][1], 0.75), None))
+
+
 def hand(img, ch, x, y):
-    """A cartoon glove (4x4 white with outline and a thumb), centred near (x, y).
-    The characters have no arms, so floating gloves read best at this size."""
+    """A small mitten (4x4 with outline and a thumb) in the character's colours, centred near (x, y).
+    The characters have no arms, so floating hands read best at this size."""
     ol = ch["outline"]
-    glove, shadow = (250, 250, 246), (206, 208, 214)
+    fill, dark, pad = limb_colours(ch)
     for dx in range(-2, 2):
         for dy in range(-2, 2):
-            put(img, x + dx, y + dy, glove)
+            put(img, x + dx, y + dy, fill)
     for dx in range(-2, 2):
         put(img, x + dx, y - 3, ol); put(img, x + dx, y + 2, ol)
     for dy in range(-2, 2):
         put(img, x - 3, y + dy, ol); put(img, x + 2, y + dy, ol)
     for dx in range(-2, 2):
-        put(img, x + dx, y + 1, shadow)
-    put(img, x + 2, y - 1, glove); put(img, x + 3, y - 1, ol); put(img, x + 2, y - 2, ol); put(img, x + 2, y, ol)
+        put(img, x + dx, y + 1, dark)
+    put(img, x - 2, y - 2, lighten(fill, 0.45))
+    if pad:
+        put(img, x - 1, y, pad); put(img, x, y, pad)
+    put(img, x + 2, y - 1, fill); put(img, x + 3, y - 1, ol); put(img, x + 2, y - 2, ol); put(img, x + 2, y, ol)
 
 
 def layer(ch, body, eyes, mouth):
@@ -529,16 +554,22 @@ def extra_frame(ch, body, state, f):
         lifted = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
         lifted.alpha_composite(layer(ch, body, "open", "o"), (0, -2))
         img.alpha_composite(lifted.rotate(angle, resample=Image.NEAREST, center=(24, 6)))
+    elif state == "sit" and ch["id"] == "kivilcim":
+        # No legs for the sun: its bottom ray is the foot and dangles over the edge.
+        swung = render_body(ch, leg=(0.0, 0.45, 0.0, -0.45)[f])
+        img.alpha_composite(layer(ch, swung, "happy" if f == 3 else "open", "smile"))
     elif state == "sit":
         swing = (0, 2, 0, -2)[f]
         pet = squash(layer(ch, body, "happy" if f == 3 else "open", "smile"), 1.06, 0.88)
         img.alpha_composite(pet, (0, -3))
-        ol, leg = ch["outline"], shade(ch["pal"][1], 0.7)
+        ol = ch["outline"]
+        leg, leg_dark, pad = limb_colours(ch)
         for lx, sw in ((18, swing), (28, -swing)):  # legs dangling over the taskbar edge
-            for y in range(42, 47):
-                x = lx + (sw * (y - 42)) // 4
-                put(img, x - 1, y, ol); put(img, x, y, leg); put(img, x + 1, y, leg); put(img, x + 2, y, ol)
+            for y in range(SEAT_ROW, 47):
+                x = lx + (sw * (y - SEAT_ROW)) // 4
+                put(img, x - 1, y, ol); put(img, x, y, leg); put(img, x + 1, y, leg_dark); put(img, x + 2, y, ol)
             x = lx + sw
+            put(img, x, 46, pad or leg_dark); put(img, x + 1, 46, pad or leg_dark)
             for dx in range(-1, 3):
                 put(img, x + dx, 47, ol)
         steam_ok = True
