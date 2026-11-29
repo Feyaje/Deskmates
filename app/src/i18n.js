@@ -29,7 +29,7 @@ window.DeskmatesI18n = {
     connectFailed: "Could not change the settings:",
     stillWaiting: "Still waiting for you!",
     love: "I love you too!",
-    demo: ["Hi there!", "Reading the code…", "Running commands…", "Typing… and a helper joins!", "Waiting for you…",
+    demo: ["Hi there!", "Hmm, let me think…", "Reading the code…", "Running commands…", "Typing… and a helper joins!", "Waiting for you…",
       "Hellooo? Still waiting!", "Oops!", "Woohoo! All done!", "*yawn*", "Zzz…", "Huh? I'm up!"],
   },
   tr: {
@@ -60,7 +60,7 @@ window.DeskmatesI18n = {
     connectFailed: "Ayarlar değiştirilemedi:",
     stillWaiting: "Hâlâ seni bekliyorum!",
     love: "Ben de seni seviyorum!",
-    demo: ["Selam!", "Kodu okuyorum…", "Komut çalıştırıyorum…", "Yazıyorum… bir yardımcı geldi!", "Seni bekliyorum…",
+    demo: ["Selam!", "Hmm, bir düşüneyim…", "Kodu okuyorum…", "Komut çalıştırıyorum…", "Yazıyorum… bir yardımcı geldi!", "Seni bekliyorum…",
       "Hooop! Hâlâ bekliyorum!", "Eyvah!", "Yaşasın! Bitti!", "*esneme*", "Zzz…", "Ha? Uyandım!"],
   },
 };

@@ -6,6 +6,10 @@
   "license": "CC0-1.0",
   "accent": "#c07838",
   "sheet": "sheet.png",
+  "facings": {
+    "left": "sheet_left.png",
+    "right": "sheet_right.png"
+  },
   "frameWidth": 48,
   "frameHeight": 48,
   "states": {
@@ -183,6 +187,61 @@
       "row": 34,
       "frames": 4,
       "fps": 8
+    },
+    "thinking": {
+      "row": 35,
+      "frames": 4,
+      "fps": 3
+    },
+    "sit_wave": {
+      "row": 36,
+      "frames": 4,
+      "fps": 6
+    },
+    "sit_happy": {
+      "row": 37,
+      "frames": 4,
+      "fps": 8
+    },
+    "sit_waiting": {
+      "row": 38,
+      "frames": 4,
+      "fps": 3
+    },
+    "sit_insist": {
+      "row": 39,
+      "frames": 4,
+      "fps": 8
+    },
+    "sit_error": {
+      "row": 40,
+      "frames": 4,
+      "fps": 8
+    },
+    "sit_reading": {
+      "row": 41,
+      "frames": 4,
+      "fps": 3
+    },
+    "sit_thinking": {
+      "row": 42,
+      "frames": 4,
+      "fps": 3
+    },
+    "sit_yawn": {
+      "row": 43,
+      "frames": 4,
+      "fps": 3
+    },
+    "sit_sleep": {
+      "row": 44,
+      "frames": 4,
+      "fps": 2
+    },
+    "sit_wake": {
+      "row": 45,
+      "frames": 4,
+      "fps": 4
     }
   }
 }

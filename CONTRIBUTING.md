@@ -40,8 +40,14 @@ my-pet/
   `wake`, `insist`, eight looking directions while standing (`look_left`,
   `look_right`, `look_up`, `look_down`, `look_ul`, `look_ur`, `look_dl`,
   `look_dr`) and while sitting (`sit_left` ... `sit_dr`), and four drag
-  directions (`drag_left`, `drag_right`, `drag_up`, `drag_down`). 6 frames
-  for `celebrate`, 4 for the rest. A character without them falls back to the
+  directions (`drag_left`, `drag_right`, `drag_up`, `drag_down`), `thinking`,
+  and sitting versions of some moods (`sit_wave`, `sit_happy`, `sit_waiting`,
+  `sit_insist`, `sit_error`, `sit_reading`, `sit_thinking`, `sit_yawn`,
+  `sit_sleep`, `sit_wake`) so the pet does not stand up for them on the
+  taskbar. 6 frames for `celebrate`, 4 for the rest.
+- `facings` (optional) points to slightly turned sheets with the same layout,
+  e.g. `"facings": {"left": "sheet_left.png", "right": "sheet_right.png"}`;
+  users pick one under right-click → Facing. A character without them falls back to the
   closest state they do have (see `FALLBACK` in `app/src/pet.js`: `sit_left` -> `sit` -> `idle`); anything else
   missing falls back to `idle`.
 - In `sit` the seat (bottom of the body) is 6 px above the bottom of the frame;

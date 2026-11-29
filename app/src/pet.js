@@ -6,7 +6,11 @@
 const FALLBACK = {
   reading: "working", terminal: "working", celebrate: "happy", wave: "happy",
   dragged: "waiting", sit: "idle", yawn: "sleep", wake: "happy", insist: "waiting",
+  thinking: "working",
 };
+// Moods that also play sitting on the taskbar; without the row it just sits.
+const SIT_MOODS = ["wave", "happy", "waiting", "insist", "error", "reading", "thinking", "yawn", "sleep", "wake"];
+for (const m of SIT_MOODS) FALLBACK[`sit_${m}`] = "sit";
 for (const d of ["left", "right", "up", "down", "ul", "ur", "dl", "dr"]) {
   FALLBACK[`look_${d}`] = "idle";
   FALLBACK[`sit_${d}`] = "sit";
@@ -23,9 +27,10 @@ class SpritePet {
     this.timer = null;
   }
 
-  setCharacter(character) {
+  // `sheetUrl` picks another sheet of the same character (a turned version).
+  setCharacter(character, sheetUrl) {
     this.character = character;
-    this.el.style.backgroundImage = `url("${character.sheetUrl}")`;
+    this.el.style.backgroundImage = `url("${sheetUrl || character.sheetUrl}")`;
     this.applyScale();
     this.setState(this.state, true);
   }

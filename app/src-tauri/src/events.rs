@@ -8,10 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Core states first, then the extra animations (characters without them fall back, see pet.js).
-pub const STATES: [&str; 18] = [
+pub const STATES: [&str; 19] = [
     "idle", "working", "happy", "waiting", "error", "sleep",
     "reading", "terminal", "celebrate", "wave", "dragged", "sit",
-    "look_left", "look_right", "look_up", "yawn", "wake", "insist",
+    "look_left", "look_right", "look_up", "yawn", "wake", "insist", "thinking",
 ];
 
 /// Which "working" animation fits a Claude Code tool: reading for look-ups,
@@ -103,7 +103,7 @@ pub fn from_claude_code(v: &Value) -> Option<PetEvent> {
             e.duration = Some(2500);
             e
         }
-        "UserPromptSubmit" => PetEvent::new("working", Some("@thinking".into()), src),
+        "UserPromptSubmit" => PetEvent::new("thinking", Some("@thinking".into()), src),
         "PreToolUse" => {
             let tool = s(v, "tool_name");
             let state = tool.as_deref().map(state_for_tool).unwrap_or("working");
@@ -226,6 +226,8 @@ mod tests {
         let edit = from_claude_code(&json!({"hook_event_name":"PreToolUse","tool_name":"Edit"})).unwrap();
         assert_eq!(edit.state.as_deref(), Some("working"));
         assert_eq!(edit.message.as_deref(), Some("@tool:Edit"));
+        let prompt = from_claude_code(&json!({"hook_event_name":"UserPromptSubmit"})).unwrap();
+        assert_eq!(prompt.state.as_deref(), Some("thinking"));
         let start = from_claude_code(&json!({"hook_event_name":"SessionStart"})).unwrap();
         assert_eq!(start.state.as_deref(), Some("wave"));
     }

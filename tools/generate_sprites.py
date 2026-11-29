@@ -28,7 +28,11 @@ STATES = [
     "look_left", "look_right", "look_up", "yawn", "wake", "insist",
     # added later; the order above must not change (rows are positions)
     "look_down", "look_ul", "look_ur", "look_dl", "look_dr",
-] + [f"sit_{d}" for d in LOOK_DIRS] + [f"drag_{d}" for d in DRAG_DIRS]
+] + [f"sit_{d}" for d in LOOK_DIRS] + [f"drag_{d}" for d in DRAG_DIRS] + ["thinking"]
+# Moods that can also play while sitting on the taskbar (rows "sit_<mood>"),
+# so the pet does not stand up for them.
+SIT_MOODS = ["wave", "happy", "waiting", "insist", "error", "reading", "thinking", "yawn", "sleep", "wake"]
+STATES += [f"sit_{m}" for m in SIT_MOODS]
 FRAMES = {"celebrate": 6}
 FPS = {
     "idle": 3, "working": 8, "happy": 8, "waiting": 3, "error": 8, "sleep": 2,
@@ -36,7 +40,9 @@ FPS = {
     "look_left": 2, "look_right": 2, "look_up": 2, "yawn": 3, "wake": 4, "insist": 8,
     **{f"look_{d}": 2 for d in LOOK_DIRS}, **{f"sit_{d}": 3 for d in LOOK_DIRS},
     **{f"drag_{d}": 8 for d in DRAG_DIRS},
+    "thinking": 3,
 }
+FPS.update({f"sit_{m}": FPS[m] for m in SIT_MOODS})
 MAX_FRAMES = max([4] + list(FRAMES.values()))
 # In "sit" the body ends just above this row and the legs hang below it; the
 # app lowers the window so this row lines up with the top of the taskbar
@@ -45,7 +51,15 @@ SEAT_ROW = 42
 
 
 def frames_of(state):
+    if state.startswith("sit_") and state[4:] in SIT_MOODS:
+        state = state[4:]
     return FRAMES.get(state, 4)
+
+
+# Which way the character is turned while drawing (-1 left, 0 front, 1 right);
+# main() renders one sheet per facing. SEATED drops the ground shadow.
+FACING = 0
+SEATED = False
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "app", "src", "characters")
 
@@ -77,11 +91,11 @@ def draw_kivilcim(d, leg=0.0):
 
 def draw_demli(d):
     # ince belli Turkish tea glass: wide rim, slim waist, rounder belly, flat foot
-    glass = [(14, 8), (34, 8), (33, 11), (30, 17), (28, 22), (28, 24), (30, 27), (32, 31),
-             (32, 35), (30, 39), (18, 39), (16, 35), (16, 31), (18, 27), (20, 24), (20, 22), (18, 17), (15, 11)]
+    glass = [(14, 8), (34, 8), (33, 11), (31, 17), (30, 22), (30, 24), (31, 27), (32, 31),
+             (32, 35), (30, 39), (18, 39), (16, 35), (16, 31), (17, 27), (18, 24), (18, 22), (17, 17), (15, 11)]
     d.polygon(glass, fill=1)
-    tea = [(17, 13), (31, 13), (29, 18), (27, 22), (27, 24), (29, 27), (30, 31),
-           (30, 35), (29, 37), (19, 37), (18, 35), (18, 31), (19, 27), (21, 24), (21, 22), (19, 18)]
+    tea = [(17, 13), (31, 13), (29, 18), (28, 22), (28, 24), (29, 27), (30, 31),
+           (30, 35), (29, 37), (19, 37), (18, 35), (18, 31), (19, 27), (20, 24), (20, 22), (19, 18)]
     d.polygon(tea, fill=2)
     d.ellipse((9, 39, 39, 44), fill=3)
     d.ellipse((17, 40, 31, 42), fill=4)
@@ -168,7 +182,35 @@ CHARACTERS = [
 
 
 # --------------------------------------------------------------- rendering
+def turn_body(img, facing):
+    """Slightly turned body: a bit narrower, the far side in shade, the near edge lit."""
+    if not facing:
+        return img
+    w = round(FRAME * 0.94)
+    s = img.resize((w, FRAME), Image.NEAREST)
+    out = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
+    out.alpha_composite(s, ((FRAME - w) // 2 + facing, 0))
+    px = out.load()
+    for y in range(FRAME):
+        xs = [x for x in range(FRAME) if px[x, y][3] > 200]
+        if len(xs) < 6:
+            continue
+        lo, hi = xs[0], xs[-1]
+        far = range(lo + 1, lo + 4) if facing > 0 else range(hi - 3, hi)
+        near = hi - 1 if facing > 0 else lo + 1
+        for x in far:
+            r, g, b, a = px[x, y]
+            px[x, y] = shade((r, g, b), 0.8) + (a,)
+        r, g, b, a = px[near, y]
+        px[near, y] = lighten((r, g, b), 0.25) + (a,)
+    return out
+
+
 def render_body(ch, **pose):
+    return turn_body(_render_body(ch, **pose), FACING)
+
+
+def _render_body(ch, **pose):
     reg = Image.new("L", (FRAME, FRAME), 0)
     ch["draw"](ImageDraw.Draw(reg), **pose)
     px = reg.load()
@@ -300,6 +342,10 @@ def draw_mouth(img, x, y, kind, face):
 
 def draw_face(img, ch, eyes, mouth, dx, dy):
     f = ch["face"]
+    if FACING:
+        dx += 2 * FACING
+        if eyes == "open":
+            eyes = (FACING, 0)
     for ex, ey in f["eyes"]:
         draw_eye(img, ex + dx, ey + dy, eyes, f)
     mx, my = f["mouth"]
@@ -385,6 +431,8 @@ def laptop(img, f):
 
 
 def ground_shadow(img, lift, cx=24, w=None):
+    if SEATED:
+        return
     w = w or max(6, 12 - lift)
     for x in range(cx - w, cx + w):
         put(img, x, 45, (0, 0, 0, 60))
@@ -537,10 +585,71 @@ def confetti(img, f):
                 put(img, x + 1, y, shade(c, 0.8))
 
 
+def thought_bubble(img, f):
+    """A thought cloud above the head; its dots appear one by one."""
+    ol, white = (60, 62, 76), (250, 250, 252)
+    for x, y in ((34, 15), (37, 11)):  # small trail circles
+        for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            put(img, x + dx, y + dy, white)
+        for dx, dy in ((-1, 0), (-1, 1), (2, 0), (2, 1), (0, -1), (1, -1), (0, 2), (1, 2)):
+            put(img, x + dx, y + dy, ol)
+    for x in range(36, 47):
+        for y in range(1, 9):
+            corner = (x in (36, 46)) and (y in (1, 8))
+            if corner:
+                continue
+            edge = x in (36, 46) or y in (1, 8)
+            put(img, x, y, ol if edge else white)
+    for i in range(f % 4):
+        put(img, 38 + i * 3, 5, ol); put(img, 39 + i * 3, 5, ol)
+
+
+def seated(ch, body, mood, f):
+    """A mood played sitting on the taskbar: the standing frame without its
+    shadow, pressed onto the seat with the legs hanging (the sun keeps its ray)."""
+    global SEATED
+    SEATED = True
+    try:
+        base = frame(ch, body, mood, f)
+    finally:
+        SEATED = False
+    if ch["id"] == "kivilcim":
+        return base
+    img = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
+    img.alpha_composite(squash(base, 1.06, 0.88), (0, -3))
+    sit_legs(img, ch, (0, 1, 0, -1)[f % 4])
+    return img
+
+
+def sit_legs(img, ch, swing):
+    ol = ch["outline"]
+    leg, leg_dark, pad = limb_colours(ch)
+    for lx, sw in ((18, swing), (28, -swing)):  # legs dangling over the taskbar edge
+        for y in range(SEAT_ROW, 47):
+            x = lx + (sw * (y - SEAT_ROW)) // 4
+            put(img, x - 1, y, ol); put(img, x, y, leg); put(img, x + 1, y, leg_dark); put(img, x + 2, y, ol)
+        x = lx + sw
+        put(img, x, 46, pad or leg_dark); put(img, x + 1, 46, pad or leg_dark)
+        for dx in range(-1, 3):
+            put(img, x + dx, 47, ol)
+
+
 def extra_frame(ch, body, state, f):
     """The extra animations. Returns None for the core states."""
+    if state.startswith("sit_") and state[4:] in SIT_MOODS:
+        return seated(ch, body, state[4:], f)
     img = Image.new("RGBA", (FRAME, FRAME), (0, 0, 0, 0))
     steam_ok = False
+    if state == "thinking":
+        dy = (0, 0, 1, 1)[f]
+        ground_shadow(img, 0)
+        img.alpha_composite(layer(ch, body, (1, -1), "flat", (1, 0)), (0, dy))
+        mx, my = ch["face"]["mouth"]
+        hand(img, ch, mx - 5, my + 6 + dy)  # hand on the chin
+        thought_bubble(img, f)
+        if ch["id"] == "demli":
+            steam(img, f)
+        return img
     if state == "reading":
         dy = (0, 0, 1, 0)[f]
         ground_shadow(img, 0)
@@ -590,19 +699,9 @@ def extra_frame(ch, body, state, f):
             swung = render_body(ch, leg=(0.0, 0.2, 0.0, -0.2)[f])
             img.alpha_composite(layer(ch, swung, eyes, "smile", face))
         else:
-            swing = (0, 2, 0, -2)[f]
             pet = squash(layer(ch, body, eyes, "smile", face), 1.06, 0.88)
             img.alpha_composite(pet, (d[0], -3))
-            ol = ch["outline"]
-            leg, leg_dark, pad = limb_colours(ch)
-            for lx, sw in ((18, swing), (28, -swing)):  # legs dangling over the taskbar edge
-                for y in range(SEAT_ROW, 47):
-                    x = lx + (sw * (y - SEAT_ROW)) // 4
-                    put(img, x - 1, y, ol); put(img, x, y, leg); put(img, x + 1, y, leg_dark); put(img, x + 2, y, ol)
-                x = lx + sw
-                put(img, x, 46, pad or leg_dark); put(img, x + 1, 46, pad or leg_dark)
-                for dx in range(-1, 3):
-                    put(img, x + dx, 47, ol)
+            sit_legs(img, ch, (0, 2, 0, -2)[f])
         steam_ok = True
     elif state.startswith("drag_"):
         # Pulled by the scruff: the body trails behind the pull and looks where it goes.
@@ -722,17 +821,24 @@ ACCENTS = {
 }
 
 
+SHEETS = {0: "sheet.png", -1: "sheet_left.png", 1: "sheet_right.png"}
+
+
 def main():
+    global FACING
     index = []
     for ch in CHARACTERS:
-        body = render_body(ch)
-        sheet = Image.new("RGBA", (FRAME * MAX_FRAMES, FRAME * len(STATES)), (0, 0, 0, 0))
-        for si, st in enumerate(STATES):
-            for f in range(frames_of(st)):
-                sheet.alpha_composite(frame(ch, body, st, f), (f * FRAME, si * FRAME))
         d = os.path.join(OUT, ch["id"])
         os.makedirs(d, exist_ok=True)
-        sheet.save(os.path.join(d, "sheet.png"))
+        for facing, name in SHEETS.items():
+            FACING = facing
+            body = render_body(ch)
+            sheet = Image.new("RGBA", (FRAME * MAX_FRAMES, FRAME * len(STATES)), (0, 0, 0, 0))
+            for si, st in enumerate(STATES):
+                for f in range(frames_of(st)):
+                    sheet.alpha_composite(frame(ch, body, st, f), (f * FRAME, si * FRAME))
+            sheet.save(os.path.join(d, name))
+        FACING = 0
         manifest = {
             "id": ch["id"],
             "name": ch["name"],
@@ -741,6 +847,8 @@ def main():
             "license": "CC0-1.0",
             "accent": ACCENTS[ch["id"]],
             "sheet": "sheet.png",
+            # Slightly turned versions, picked from the menu (Facing).
+            "facings": {"left": SHEETS[-1], "right": SHEETS[1]},
             "frameWidth": FRAME,
             "frameHeight": FRAME,
             "states": {st: {"row": i, "frames": frames_of(st), "fps": FPS[st]} for i, st in enumerate(STATES)},

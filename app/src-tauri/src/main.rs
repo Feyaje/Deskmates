@@ -31,6 +31,9 @@ struct UiState {
     /// "auto", "light" or "dark".
     #[serde(default = "auto_theme")]
     theme: String,
+    /// "front", "left" or "right": which way the characters are turned.
+    #[serde(default = "front")]
+    facing: String,
     scale: u8,
     current: String,
     /// (id, display name) in the UI's order.
@@ -41,9 +44,13 @@ fn auto_theme() -> String {
     "auto".into()
 }
 
+fn front() -> String {
+    "front".into()
+}
+
 impl Default for UiState {
     fn default() -> Self {
-        UiState { lang: "en".into(), theme: auto_theme(), scale: 3, current: String::new(), characters: Vec::new() }
+        UiState { lang: "en".into(), theme: auto_theme(), facing: front(), scale: 3, current: String::new(), characters: Vec::new() }
     }
 }
 
@@ -145,7 +152,7 @@ fn snap_to_taskbar(app: AppHandle, sink: f64, sitting: bool) -> SnapResult {
 /// Mouse cursor relative to the pet window's centre, in logical pixels
 /// (for the eyes that follow it). `None` when it cannot be read.
 #[tauri::command]
-fn cursor_offset(app: AppHandle) -> Option<(f64, f64)> {
+async fn cursor_offset(app: AppHandle) -> Option<(f64, f64)> {
     let win = app.get_webview_window("main")?;
     let cursor = app.cursor_position().ok()?;
     let pos = win.outer_position().ok()?;
@@ -160,7 +167,7 @@ fn cursor_offset(app: AppHandle) -> Option<(f64, f64)> {
 /// gets no mouseup after an OS drag, so this tells the UI when a drag has
 /// really ended (snapping earlier would fight the drag).
 #[tauri::command]
-fn mouse_button_down() -> bool {
+async fn mouse_button_down() -> bool {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
@@ -209,12 +216,21 @@ fn sync_ui(app: AppHandle, state: UiState) {
 }
 
 /// Right-click on the pet: the same menu as the tray, at the cursor.
+///
+/// Windows only lets a popup menu take the mouse and keyboard when its window
+/// is in the foreground; the pet window never takes focus by itself, so the
+/// menu could get stuck. It is focused first, and the command is async so the
+/// menu is opened on the main thread from there, outside the IPC call.
 #[tauri::command]
-fn show_menu(app: AppHandle) {
-    let Some(win) = app.get_webview_window("main") else { return };
-    if let Ok(menu) = build_menu(&app) {
-        let _ = win.popup_menu(&menu);
-    }
+async fn show_menu(app: AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(win) = handle.get_webview_window("main") else { return };
+        let _ = win.set_focus();
+        if let Ok(menu) = build_menu(&handle) {
+            let _ = win.popup_menu(&menu);
+        }
+    });
 }
 
 // ---------- menu ----------
@@ -229,6 +245,10 @@ fn label(lang: &str, key: &str) -> &'static str {
         "large" => if tr { "Büyük" } else { "Large" },
         "language" => if tr { "Dil" } else { "Language" },
         "theme" => if tr { "Tema" } else { "Theme" },
+        "facing" => if tr { "Yön" } else { "Facing" },
+        "front" => if tr { "Önden" } else { "Front" },
+        "face_left" => if tr { "Hafif sola dönük" } else { "Turned left" },
+        "face_right" => if tr { "Hafif sağa dönük" } else { "Turned right" },
         "auto" => if tr { "Sistemle aynı" } else { "Match system" },
         "light" => if tr { "Açık" } else { "Light" },
         "dark" => if tr { "Koyu" } else { "Dark" },
@@ -276,6 +296,16 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let theme_item = |key: &'static str| CheckMenuItem::with_id(app, format!("theme-{key}"), l(key), true, ui.theme == key, None::<&str>);
     let theme = Submenu::with_items(app, l("theme"), true, &[&theme_item("auto")?, &theme_item("light")?, &theme_item("dark")?])?;
 
+    let facing_item = |id: &'static str, key: &'static str| {
+        CheckMenuItem::with_id(app, format!("facing-{id}"), l(key), true, ui.facing == id, None::<&str>)
+    };
+    let facing = Submenu::with_items(
+        app,
+        l("facing"),
+        true,
+        &[&facing_item("left", "face_left")?, &facing_item("front", "front")?, &facing_item("right", "face_right")?],
+    )?;
+
     let connect = Submenu::with_items(
         app,
         l("connect"),
@@ -290,6 +320,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         app,
         &[
             &characters,
+            &facing,
             &size,
             &theme,
             &lang,

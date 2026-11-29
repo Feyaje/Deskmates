@@ -37,10 +37,15 @@ let bubbleTimer = null;
 let sleepTimer = null;
 let bubbleUrl = null;
 let theme = store.get("theme", "auto");
+let facing = store.get("facing", "front"); // front, left or right (turned versions)
+
+function sheetFor(c) {
+  return (facing !== "front" && c?.facingUrls?.[facing]) || c?.sheetUrl;
+}
 
 const BADGES = {
   idle: "•", working: "…", happy: "✓", waiting: "?", error: "!", sleep: "z",
-  reading: "≡", terminal: ">", celebrate: "★", wave: "~", insist: "?", yawn: "z", wake: "!",
+  reading: "≡", terminal: ">", celebrate: "★", wave: "~", insist: "?", yawn: "z", wake: "!", thinking: "°",
 };
 const DEFAULT_ACCENT = "#7c6cf0";
 
@@ -111,7 +116,9 @@ async function loadCharacters() {
     const ids = await (await fetch("characters/index.json")).json();
     for (const id of ids) {
       const manifest = await (await fetch(`characters/${id}/character.json`)).json();
-      list.push({ manifest, sheetUrl: `characters/${id}/${manifest.sheet || "sheet.png"}`, builtIn: true });
+      const facingUrls = {};
+      for (const [k, file] of Object.entries(manifest.facings || {})) facingUrls[k] = `characters/${id}/${file}`;
+      list.push({ manifest, sheetUrl: `characters/${id}/${manifest.sheet || "sheet.png"}`, facingUrls, builtIn: true });
     }
   } catch (e) {
     console.error("could not load built-in characters", e);
@@ -152,11 +159,11 @@ function selectCharacter(index, greet = true) {
   const i = ((index % characters.length) + characters.length) % characters.length;
   const c = characters[i];
   store.set("character", c.manifest.id);
-  pet.setCharacter(c);
+  pet.setCharacter(c, sheetFor(c));
   fitBubble();
   applyAccent(c);
   syncMenu();
-  if (!miniEl.classList.contains("hidden")) mini.setCharacter(c);
+  if (!miniEl.classList.contains("hidden")) mini.setCharacter(c, sheetFor(c));
   if (greet) handleEvent({ state: "wave", message: window.t(lang, "@hello", displayName(c)), duration: 2500 });
 }
 
@@ -166,6 +173,7 @@ function syncMenu() {
     state: {
       lang,
       theme,
+      facing,
       scale: pet.scale,
       current: pet.character?.manifest.id ?? "",
       characters: characters.map((c) => [c.manifest.id, displayName(c)]),
@@ -196,7 +204,7 @@ function showBubble(message, source, url, ms, state) {
 // ---------------------------------------------------------------- moods
 // `mood` is what the agent/event asked for; what is drawn also depends on the
 // window: being dragged, sitting on the taskbar, or eyes following the cursor.
-const WORK_STATES = new Set(["working", "reading", "terminal"]);
+const WORK_STATES = new Set(["working", "reading", "terminal", "thinking"]);
 const INSIST_AFTER_MS = 60 * 1000;
 const LONG_WORK_MS = 3 * 60 * 1000;
 let mood = "idle";
@@ -212,6 +220,8 @@ let lastWave = 0;
 
 function displayState() {
   if (dragging) return dragDir ? `drag_${dragDir}` : "dragged";
+  // On the taskbar these moods play sitting down instead of standing up.
+  if (onTaskbar && SIT_MOODS.includes(mood)) return `sit_${mood}`;
   if (mood !== "idle") return mood;
   if (onTaskbar) return lookDir ? `sit_${lookDir}` : "sit";
   return lookDir ? `look_${lookDir}` : "idle";
@@ -289,7 +299,7 @@ function handleEvent(ev) {
 }
 
 async function playDemo() {
-  const steps = ["wave", "reading", "terminal", "working", "waiting", "insist", "error", "celebrate", "yawn", "sleep", "wake"];
+  const steps = ["wave", "thinking", "reading", "terminal", "working", "waiting", "insist", "error", "celebrate", "yawn", "sleep", "wake"];
   const words = window.DeskmatesI18n[lang].demo;
   for (let i = 0; i < steps.length; i++) {
     if (steps[i] === "working") showMini();
@@ -337,7 +347,7 @@ function showMini() {
   if (!pet.character) return;
   clearTimeout(miniTimer);
   mini.setScale(miniScale());
-  mini.setCharacter(pet.character);
+  mini.setCharacter(pet.character, sheetFor(pet.character));
   mini.setState("working");
   miniEl.classList.remove("hidden", "poof");
   miniTimer = setTimeout(miniDone, 5 * 60 * 1000);
@@ -546,6 +556,10 @@ async function main() {
       mini.setScale(miniScale());
       syncMenu();
       if (onTaskbar) checkTaskbar(false);
+    } else if (id.startsWith("facing-")) {
+      facing = id.slice(7);
+      store.set("facing", facing);
+      selectCharacter(currentIndex(), false);
     } else if (id.startsWith("theme-")) {
       theme = id.slice(6);
       store.set("theme", theme);

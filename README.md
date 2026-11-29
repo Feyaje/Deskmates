@@ -15,7 +15,8 @@ and projects are doing: thinking, working, waiting for you, done, or broken.
   keep it waiting, gets a mini helper for subagents and shows hearts when petted
 - Speech bubbles; click a bubble to open its link
 - Works with **Claude Code**, **Codex**, **Mudget Studio**, and anything that can run `curl`
-- Eight built-in characters, and you can add your own sprite sheet
+- Eight built-in characters, each also slightly turned left or right
+  (right-click → Facing), and you can add your own sprite sheet
 - One-click connection to Claude Code and Codex from the right-click menu
 - Starts with your system, lives in the tray, small download (Tauri)
 - English and Turkish
@@ -44,7 +45,7 @@ curl -X POST http://127.0.0.1:47321/event -d '{"state":"error","message":"Tests 
 
 | Field | Meaning |
 |---|---|
-| `state` | `idle` `working` `happy` `waiting` `error` `sleep`, or an extra one: `reading` `terminal` `celebrate` `wave` `insist` `yawn` `wake` |
+| `state` | `idle` `working` `happy` `waiting` `error` `sleep`, or an extra one: `reading` `terminal` `thinking` `celebrate` `wave` `insist` `yawn` `wake` |
 | `message` | Text in the bubble (max 140 chars) |
 | `url` | Opened when the bubble is clicked (http/https only) |
 | `duration` | ms before returning to idle |

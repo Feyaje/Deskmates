@@ -10,7 +10,9 @@ on iki ek animasyonu var: ajanın kullandığı araca göre kitap okur ya da
 terminale bakar, büyük işlerde konfetiyle kutlar, el sallar, sürüklenirken
 sallanır, görev çubuğunda oturur, gözleriyle imleci izler, uyumadan önce
 esner, uzun süre bekletilince ısrarla çağırır, alt ajanlar için mini bir
-yardımcı çıkarır ve sevilince kalpler saçar.
+yardımcı çıkarır ve sevilince kalpler saçar. Görev çubuğunda otururken
+çoğu animasyonu oturarak oynar. Her karakterin hafif sola ve sağa dönük
+sürümü de var (sağ tık → Yön).
 
 ## Kurulum
 
