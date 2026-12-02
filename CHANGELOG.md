@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
 - **Click to go there**: clicking the pet while an agent waits for you (or
   clicking its bubble) brings the agent's terminal or editor to the front
